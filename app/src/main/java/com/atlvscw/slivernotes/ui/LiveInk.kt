@@ -1,0 +1,1508 @@
+package com.atlvscw.slivernotes.ui
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PixelFormat
+import android.graphics.PorterDuff
+import android.graphics.Rect
+import android.graphics.RectF
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.util.Log
+import android.view.Choreographer
+import android.view.SurfaceControl
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import androidx.compose.foundation.Canvas as ComposeCanvas
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.graphics.lowlatency.CanvasFrontBufferedRenderer
+import com.atlvscw.slivernotes.note.BallpointLine
+import com.atlvscw.slivernotes.note.CalligraphyInk
+import com.atlvscw.slivernotes.note.BrushMix
+import com.atlvscw.slivernotes.note.FountainInk
+import com.atlvscw.slivernotes.note.LiveMix
+import com.atlvscw.slivernotes.note.PencilInk
+import com.atlvscw.slivernotes.note.PencilStroke
+import com.atlvscw.slivernotes.note.PencilTexture
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+import kotlin.math.atan2
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+
+/**
+ * The stroke being drawn (master Appendix B section 9, Drawing rule 5; handoff item 105, step 2).
+ * It is shown on its own front layer, Android's front buffered rendering (androidx graphics-core),
+ * which puts it on the screen without waiting for the next frame. No point is ever guessed ahead
+ * of the pen (item 21).
+ *
+ * Only the box where the stroke changed is drawn again on each update (its last few points); the
+ * rest of it stays on the layer as it was painted. When the pen lifts, the stroke stays on this
+ * layer until its page's picture has it, and a few frames after that the layer is cleared, so
+ * nothing changes on the screen at the hand over (item 113.5).
+ *
+ * The Ballpoint (all four line styles), the Fountain and Calligraphy, for now. Calligraphy's ink
+ * is the same outline as its kept shape ([CalligraphyInk]). The solid Ballpoint's line is the
+ * same one its kept shape is made from ([com.atlvscw.slivernotes.note.InkShapes]): a curve through
+ * each point to the middle of the next two, round ends and corners; the dashed and dotted styles
+ * lay their dashes along that line ([BallpointLine]). The Fountain's ink and the thin tapered
+ * Ballpoint's are the same outline as their kept shapes ([FountainInk]). The Pencil's ink is its
+ * texture, worked out pixel by pixel with the same sums as its kept texture ([PencilInk]), only in
+ * the box that changed. Main thread only, except where it says.
+ */
+class LiveInk {
+    internal var front: FrontInk? = null
+
+    /** Used when the front layer could not start: the stroke is drawn by [LiveInkFallback]. */
+    internal var fallback: LiveFrame? = null
+    internal var tick by mutableIntStateOf(0)
+
+    private fun layer(): FrontInk? = front?.takeIf { it.ready }
+
+    /**
+     * The zoom (handoff item 152). The layer is as big as the pages' area on the screen and is
+     * never stretched. The pen's code still gives every stroke in the pages' own 100% measures;
+     * the layer turns its canvas by the zoom ([zoom], 1 is 100%) and moves it to where the pages'
+     * left edge is on the screen ([shiftX], in screen pixels), the very same way the pages
+     * themselves are shown. So the outline pens are drawn at the zoom's own sharpness, the same
+     * as on the page's sharp picture. The Pencil's texture is drawn as at 100% onto one picture
+     * of the layer and that picture is shown bigger and smoothed, the same as on the page
+     * ([FrontInk.drawSoft], handoff item 154).
+     */
+    private var zoom = 1f
+    private var shiftX = 0f
+
+    /** Horizontal scroll (item 93): where the pages' top edge is on the screen; 0 in Vertical. */
+    private var shiftY = 0f
+
+    fun space(zoom: Float, shiftX: Float, shiftY: Float = 0f) {
+        this.zoom = zoom
+        this.shiftX = shiftX
+        this.shiftY = shiftY
+        front?.let {
+            it.spaceZoom = zoom
+            it.spaceLeft = shiftX
+            it.spaceTop = shiftY
+        }
+    }
+
+    /** A stroke starts. */
+    fun begin() {
+        layer()?.begin()
+    }
+
+    /** The stroke as it is now: [n] points of [xs] and [ys] in page points, [straight] for Straighten lines. */
+    fun show(line: LiveLine, last: Boolean = false) {
+        val f = layer()
+        if (f != null) {
+            f.spaceZoom = zoom
+            f.spaceLeft = shiftX
+            f.spaceTop = shiftY
+            f.show(line, last)
+            return
+        }
+        fallback = line.frame(clearAll = false)
+        tick++
+    }
+
+    /**
+     * The stroke ended. [kept] when it went on its page; [pageHasIt] is then called once the page
+     * shows it.
+     */
+    fun end(kept: Boolean) {
+        front?.end(kept)
+        if (!kept) clearFallback()
+    }
+
+    /** The page now shows the kept stroke. */
+    fun pageHasIt() {
+        front?.pageHasIt()
+        clearFallback()
+    }
+
+    /** The pages scrolled. */
+    fun pagesMoved() {
+        front?.pagesMoved()
+    }
+
+    private fun clearFallback() {
+        if (fallback == null) return
+        fallback = null
+        tick++
+    }
+}
+
+/** The live stroke's points and where its page is, handed to [LiveInk.show]. */
+class LiveLine(
+    val color: Int,
+    /** In points. */
+    val width: Float,
+    val xs: FloatArray,
+    val ys: FloatArray,
+    val n: Int,
+    val straight: Boolean,
+    /** Pixels per point. */
+    val scale: Float,
+    /** The page on the screen, in pixels. */
+    val left: Float,
+    val top: Float,
+    val pageW: Float,
+    val pageH: Float,
+    /**
+     * The Fountain only: half the ink's width at each point, in points
+     * ([com.atlvscw.slivernotes.note.FountainInk]). Null for the Ballpoint's even line.
+     */
+    val halves: FloatArray? = null,
+    /**
+     * With [halves]: the first point whose ink changed since the update before. The Fountain's
+     * end taper moves with the pen, so more than the last two points change.
+     */
+    val changedFrom: Int = 0,
+    /**
+     * The Ballpoint's dashed and dotted styles only: for each piece of the line (1 to n - 1), how
+     * far along the line it starts, in points ([com.atlvscw.slivernotes.note.BallpointLine]).
+     * Null for every other ink.
+     */
+    val dashArcs: FloatArray? = null,
+    /** With [dashArcs]: the line style (dashed or dotted) and how many points a dp is. */
+    val dashStyle: Int = 0,
+    val ptPerDp: Float = 1f,
+    /**
+     * Calligraphy: [halves] is half the nib's length at each point
+     * ([com.atlvscw.slivernotes.note.CalligraphyInk]), and [ptPerDp] is set.
+     */
+    val nib: Boolean = false,
+    /**
+     * The Pencil: the stroke's numbers so far ([PencilInk] draws from them); [changedFrom] is the
+     * first point whose ink changed since the update before, and [ptPerDp] is set.
+     */
+    val pencil: PencilStroke? = null,
+    /** The Pencil: how far its ink can reach past its points, in points. */
+    val reach: Float = 0f,
+    /**
+     * The Pencil: the look of the whole stroke changed with this update (its steepest lean reached
+     * a new step). The part already on the layer is painted again bit by bit, behind the pen
+     * ([FrontInk]), never all at once.
+     */
+    val restyle: Boolean = false,
+    /** The Pencil: how far back from its end the stroke's ink can still change, in points. */
+    val tail: Float = 0f,
+    /**
+     * The Smooth Paintbrush (the designer, Build 135: a flash at the end of every see-through
+     * stroke when the pen lifts): handed over to its page the way the Pencil is ([FrontInk.pageHasIt]).
+     */
+    val veil: Boolean = false,
+    /**
+     * The Smooth Paintbrush with Paint mixing on (item 18.3.4; the designer): the colors the
+     * brush has picked up so far, laid inside the ink in place of its one even color. Null while
+     * it has picked up none, and for every other pen.
+     */
+    val mix: LiveMix? = null,
+    /** The Highlighter tip (item 15): an even line with flat (square) ends. */
+    val flat: Boolean = false,
+) {
+    internal fun frame(clearAll: Boolean, dirty: FloatArray? = null, standIn: Boolean = false) = LiveFrame(
+        clearAll, color, width, xs, ys, n, scale, left, top, pageW, pageH,
+        dirty ?: floatArrayOf(left, top, left + pageW, top + pageH),
+        halves, dashArcs, dashStyle, ptPerDp, nib, pencil,
+        if (restyle && pencil != null && n > 0) pixelBox(0) else null,
+        reach * scale + 2f,
+        tail * scale,
+        standIn = standIn,
+        mix = mix,
+        flat = flat,
+    )
+
+    /** The box in screen pixels around points [from] to n, padded by the ink and a pixel. */
+    internal fun pixelBox(from: Int): FloatArray {
+        var x0 = Float.MAX_VALUE
+        var y0 = Float.MAX_VALUE
+        var x1 = -Float.MAX_VALUE
+        var y1 = -Float.MAX_VALUE
+        for (i in from until n) {
+            x0 = min(x0, xs[i])
+            y0 = min(y0, ys[i])
+            x1 = max(x1, xs[i])
+            y1 = max(y1, ys[i])
+        }
+        val pad = if (pencil != null) reach * scale + 2f else width * (if (flat) 0.72f else 0.65f) * scale + 2f
+        return floatArrayOf(
+            floor(left + x0 * scale - pad),
+            floor(top + y0 * scale - pad),
+            ceil(left + x1 * scale + pad),
+            ceil(top + y1 * scale + pad),
+        )
+    }
+}
+
+/** One update of the live stroke. */
+internal class LiveFrame(
+    /** Clear the whole layer first. */
+    val clearAll: Boolean,
+    val color: Int,
+    val width: Float,
+    val xs: FloatArray,
+    val ys: FloatArray,
+    val n: Int,
+    val scale: Float,
+    val left: Float,
+    val top: Float,
+    val pageW: Float,
+    val pageH: Float,
+    /** The box to clear and draw again, in screen pixels (left, top, right, bottom). */
+    val dirty: FloatArray,
+    /** The Fountain and the thin tapered Ballpoint: half the ink's width at each point, in points. */
+    val halves: FloatArray? = null,
+    /** The dashed and dotted Ballpoint: how far along the line each piece starts. */
+    val dashArcs: FloatArray? = null,
+    val dashStyle: Int = 0,
+    val ptPerDp: Float = 1f,
+    /** Calligraphy: [halves] is half the nib's length at each point. */
+    val nib: Boolean = false,
+    /** The Pencil: the stroke's numbers so far. */
+    val pencil: PencilStroke? = null,
+    /**
+     * The Pencil: the whole stroke's box in screen pixels when its look changed with this update;
+     * all of it is to be painted again, bit by bit. Null otherwise.
+     */
+    val restyle: FloatArray? = null,
+    /** The Pencil: how far its ink reaches past its points, in screen pixels. */
+    val reachPx: Float = 0f,
+    /** The Pencil: how far back from its end the stroke's ink can still change, in screen pixels. */
+    val tailPx: Float = 0f,
+    /** Nothing of its own to draw: it only lets the layer carry on painting a stroke again. */
+    val pump: Boolean = false,
+    /**
+     * A straightened Pencil line while the pen is still dragging it: it may be shown with a ready
+     * made strip of its texture ([FrontInk.drawStandIn]), not worked out for where it lies.
+     */
+    val standIn: Boolean = false,
+    /** The Smooth Paintbrush with Paint mixing on: the colors it has picked up ([LiveLine.mix]). */
+    val mix: LiveMix? = null,
+    /** The Highlighter tip: flat (square) ends ([LiveLine.flat]). */
+    val flat: Boolean = false,
+) {
+    /** Set by [FrontInk]: the update's number, and which stroke it belongs to. */
+    var seq = 0
+    var stroke = 0
+
+    /** Set by [FrontInk]: the zoom and the pages' left edge on the screen ([LiveInk.space]). */
+    var zoom = 1f
+    var shiftX = 0f
+    var shiftY = 0f
+
+    /**
+     * Set by [FrontInk]: the finished strokes still on the layer, oldest first. They are drawn
+     * again inside this update's box, under the stroke being written.
+     */
+    var under: List<LiveFrame> = emptyList()
+
+    /** A finished Pencil stroke still on the layer: its texture, kept once worked out ([LivePainter.drawKept]). */
+    var kept: PencilTexture? = null
+
+    private var box: FloatArray? = null
+
+    /** The box around all of the stroke's ink, in screen pixels. */
+    fun inkBox(): FloatArray {
+        box?.let { return it }
+        var x0 = Float.MAX_VALUE
+        var y0 = Float.MAX_VALUE
+        var x1 = -Float.MAX_VALUE
+        var y1 = -Float.MAX_VALUE
+        for (i in 0 until n) {
+            x0 = min(x0, xs[i])
+            y0 = min(y0, ys[i])
+            x1 = max(x1, xs[i])
+            y1 = max(y1, ys[i])
+        }
+        val pad = if (pencil != null) reachPx else width * (if (flat) 0.72f else 0.65f) * scale + 2f
+        return floatArrayOf(left + x0 * scale - pad, top + y0 * scale - pad, left + x1 * scale + pad, top + y1 * scale + pad).also { box = it }
+    }
+
+    /** The same stroke, with [box] as the part to clear and draw again. */
+    fun boxed(box: FloatArray) = LiveFrame(
+        false, color, width, xs, ys, n, scale, left, top, pageW, pageH, box,
+        halves, dashArcs, dashStyle, ptPerDp, nib, pencil, null, reachPx, tailPx,
+        mix = mix,
+        flat = flat,
+    )
+}
+
+/** The front buffered layer. Made by [LiveInkLayer]. */
+internal class FrontInk private constructor(private val view: SurfaceView) {
+    private val painter = LivePainter()
+
+    // The Pencil's look changed for a whole stroke (the designer). Build 95 drew the whole stroke
+    // again in one go, and a long tilted stroke froze for up to 1.2 s each time its steepest lean
+    // reached a new step. Build 96 cut the stroke's box into tiles and painted them between the
+    // pen's updates; the freezes went, but the pen waited for each tile, and on dark heavy shading
+    // the ink trailed it by about a tenth of a second. Now the tiles are worked out by workers of
+    // their own, each into a small picture, and this layer only pastes a finished picture in,
+    // which is quick: the pen never waits for a tile.
+    /** The tiles still to paint again, the nearest to the pen last. The layer's own thread only. */
+    private val backlog = ArrayList<FloatArray>()
+    /** Tiles the pen came near while they were worked out; they are tried again a little later. */
+    private val retry = ArrayList<FloatArray>()
+    private var retryAt = 0L
+    private var backlogStroke = -1
+    /** Goes up whenever the tiles start over; a picture from before is thrown away. */
+    private var gen = 0
+    /** How many tiles the workers hold now. */
+    private var inWork = 0
+    /** The newest update of the stroke the layer has drawn. The layer's own thread only. */
+    private var latest: LiveFrame? = null
+    /** The number of the newest update handed to the layer (main thread writes). */
+    @Volatile private var submitted = 0
+    /** The number of the newest update the layer has finished (its own thread writes). */
+    @Volatile private var doneSeq = 0
+    /** The number of the newest update that asked for a stroke to be painted again. */
+    @Volatile private var restyleSeq = 0
+    /** Tiles are still waiting to be painted again. */
+    @Volatile private var backlogLeft = false
+    /** The pen is on the screen (main thread writes). */
+    @Volatile private var penDown = false
+
+    /** A tile a worker finished: [picture] is null when it could not be worked out. */
+    private class Done(val gen: Int, val box: FloatArray, val frame: LiveFrame, val picture: Bitmap?)
+
+    private val done = ConcurrentLinkedQueue<Done>()
+
+    /** The Pencil's sums are not safe to share between threads: each worker has its own. */
+    private val workPainter = object : ThreadLocal<LivePainter>() {
+        override fun initialValue() = LivePainter()
+    }
+    private val workers = Executors.newFixedThreadPool(IN_WORK) { r ->
+        Thread(r, "pencil-repaint").apply {
+            isDaemon = true
+            priority = Thread.NORM_PRIORITY - 1
+        }
+    }
+
+    private val renderer = CanvasFrontBufferedRenderer(view, object : CanvasFrontBufferedRenderer.Callback<LiveFrame> {
+        override fun onDrawFrontBufferedLayer(canvas: Canvas, bufferWidth: Int, bufferHeight: Int, param: LiveFrame) {
+            drawFront(canvas, param)
+        }
+
+        override fun onDrawMultiBufferedLayer(canvas: Canvas, bufferWidth: Int, bufferHeight: Int, params: Collection<LiveFrame>) {
+            // The finished stroke is on its page's picture; this layer is only ever cleared.
+            canvas.drawColor(0, PorterDuff.Mode.CLEAR)
+        }
+    })
+
+    @Volatile private var surfaceOk = view.holder.surface?.isValid == true
+
+    val ready: Boolean get() = surfaceOk && renderer.isValid()
+
+    private var drawing = false
+    /** The layer shows something. */
+    private var shown = false
+    /** Kept strokes on the layer that their page does not show yet. */
+    private var waiting = 0
+    private var hideToken = 0
+    private var clearNext = false
+    private var prevN = 0
+    private var prevStraight: FloatArray? = null
+
+    private val main = Handler(Looper.getMainLooper())
+
+    /** A Pencil stroke is on the layer. */
+    private var pencilOn = false
+
+    /** The whole layer is switched off (see [pageHasIt]); [veiledAt] is when that was asked for. */
+    private var veiled = false
+    private var veiledAt = 0L
+    private var veilToken = 0
+    private var unveilAfterFirst = false
+
+    /** The finished strokes still on the layer, oldest first: each one's last update. Main thread. */
+    private var heldStrokes: List<LiveFrame> = emptyList()
+    /** The newest update of the stroke being written. Main thread. */
+    private var lastFrame: LiveFrame? = null
+
+    /** Goes up with each stroke, so the layer never paints an old stroke's tiles over a new one. */
+    private var strokeToken = 0
+    private var seq = 0
+    private var pumping = false
+
+    /** The zoom and the pages' left edge on the screen, for the updates handed over from now on. Main thread. */
+    var spaceZoom = 1f
+    var spaceLeft = 0f
+    var spaceTop = 0f
+
+    /** Hands one update to the layer. Main thread. */
+    private fun submit(frame: LiveFrame) {
+        frame.seq = ++seq
+        frame.stroke = strokeToken
+        frame.zoom = spaceZoom
+        frame.shiftX = spaceLeft
+        frame.shiftY = spaceTop
+        frame.under = heldStrokes
+        if (frame.restyle != null) {
+            restyleSeq = frame.seq
+            backlogLeft = true
+        }
+        submitted = frame.seq
+        renderer.renderFrontBufferedLayer(frame)
+    }
+
+    /** One update on the layer's own thread: the pen's ink, then finished tiles are pasted in. */
+    private fun drawFront(canvas: Canvas, param: LiveFrame) {
+        // The Pencil while zoomed goes its own way ([drawSoft]); every other pen as before.
+        if (param.zoom == 1f) {
+            dropSoft()
+        } else {
+            val who = if (!param.pump) param else if (param.stroke == backlogStroke) latest else null
+            if (who?.pencil != null) {
+                if (drawSoft(canvas, param)) return
+            } else if (param.clearAll) {
+                soft?.eraseColor(0)
+            }
+        }
+        // Everything below draws in the pages' own 100% measures; the canvas is turned by the
+        // zoom and moved to the pages' left edge first ([LiveInk.space]).
+        val count = canvas.save()
+        if (param.zoom != 1f || param.shiftX != 0f || param.shiftY != 0f) {
+            canvas.translate(param.shiftX, param.shiftY)
+            canvas.scale(param.zoom, param.zoom)
+        }
+        try {
+            drawFrontIn(canvas, param)
+        } finally {
+            canvas.restoreToCount(count)
+        }
+    }
+
+    // ---- The Pencil while zoomed (handoff item 154; the designer, Build 122) ----
+    //
+    // Build 122 drew the Pencil's texture through the canvas turned by the zoom, one small box
+    // after another as the pen moved. The Pencil is texture, not an outline: each box ended
+    // between pixels and left a faint line, the boxes showed around the pen, and each speck was
+    // a small square. Now a Pencil stroke is drawn exactly as at 100%, box by box as always, onto
+    // one picture of the layer at the 100% size ([soft]), and the changed part of that one
+    // picture is shown bigger and smoothed (the designer: "smooth"). Every pixel on the screen comes from
+    // the one whole picture, so no box has an edge of its own. The outline pens are not touched.
+
+    /** The layer's Pencil ink at the 100% size, for the zoom and place below. The layer's own thread only. */
+    private var soft: Bitmap? = null
+    private var softCanvas: Canvas? = null
+    private var softZoom = 1f
+    private var softShift = 0f
+    private var softShiftY = 0f
+    private var softW = 0
+    private var softH = 0
+    /** Where the picture's top left corner is, in the pages' own 100% measures. */
+    private var softLeft = 0
+    private var softTop = 0
+    /** An update is being drawn onto [soft] right now. */
+    private var softNow = false
+    /** What that update changed, in the pages' own 100% measures. */
+    private val softBox = RectF()
+    private var softAny = false
+    private val softPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+
+    private fun dropSoft() {
+        soft?.recycle()
+        soft = null
+        softCanvas = null
+    }
+
+    /** [box] of the layer was drawn again. Counts only while an update goes onto [soft]. */
+    private fun touch(box: FloatArray) {
+        if (!softNow || box[2] <= box[0] || box[3] <= box[1]) return
+        if (softAny) softBox.union(box[0], box[1], box[2], box[3]) else softBox.set(box[0], box[1], box[2], box[3])
+        softAny = true
+    }
+
+    /** The 100% picture for this zoom and place: as big as what the layer shows, and a little more. */
+    private fun softFor(zoom: Float, shift: Float, w: Int, h: Int, shiftY: Float = 0f): Bitmap? {
+        val now = soft
+        if (now != null && softZoom == zoom && softShift == shift && softShiftY == shiftY && softW == w && softH == h) return now
+        dropSoft()
+        val left = floor(-shift / zoom).toInt() - 2
+        val right = ceil((w - shift) / zoom).toInt() + 2
+        val top = floor(-shiftY / zoom).toInt() - 2
+        val bottom = ceil((h - shiftY) / zoom).toInt() + 2
+        val bw = right - left
+        val bh = bottom - top
+        if (bw <= 0 || bh <= 0 || bw.toLong() * bh * 4L > SOFT_MAX_BYTES) return null
+        return try {
+            val made = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
+            soft = made
+            softCanvas = Canvas(made).apply { translate(-left.toFloat(), -top.toFloat()) }
+            softZoom = zoom
+            softShift = shift
+            softShiftY = shiftY
+            softW = w
+            softH = h
+            softLeft = left
+            softTop = top
+            made
+        } catch (e: Throwable) {
+            Log.w("LiveInk", "no picture for the zoomed Pencil; drawn the old way", e)
+            null
+        }
+    }
+
+    /**
+     * One update of a Pencil stroke while zoomed. False when it could not be done this way (no
+     * memory for the picture); the update is then drawn as in Build 122.
+     */
+    private fun drawSoft(canvas: Canvas, param: LiveFrame): Boolean {
+        val w = view.width
+        val h = view.height
+        if (w <= 0 || h <= 0) return false
+        val picture = softFor(param.zoom, param.shiftX, w, h, param.shiftY) ?: return false
+        val into = softCanvas ?: return false
+        softAny = false
+        softNow = true
+        try {
+            if (!param.pump) touch(param.dirty)
+            // The very same steps as at 100%, onto the picture.
+            drawFrontIn(into, param)
+        } finally {
+            softNow = false
+        }
+        if (!param.pump && param.clearAll) canvas.drawColor(0, PorterDuff.Mode.CLEAR)
+        if (!softAny) return true
+        val z = param.zoom
+        val sx = param.shiftX
+        val sy = param.shiftY
+        // The changed part on the screen, a little more of it, in whole pixels,
+        val dl = max(0, floor(sx + (softBox.left - SOFT_PAD) * z).toInt())
+        val dt = max(0, floor(sy + (softBox.top - SOFT_PAD) * z).toInt())
+        val dr = min(w, ceil(sx + (softBox.right + SOFT_PAD) * z).toInt())
+        val db = min(h, ceil(sy + (softBox.bottom + SOFT_PAD) * z).toInt())
+        if (dr <= dl || db <= dt) return true
+        // and the part of the picture under it, with one more pixel around for the smoothing.
+        val bl = max(softLeft, floor((dl - sx) / z).toInt() - 1)
+        val bt = max(softTop, floor((dt - sy) / z).toInt() - 1)
+        val br = min(softLeft + picture.width, ceil((dr - sx) / z).toInt() + 1)
+        val bb = min(softTop + picture.height, ceil((db - sy) / z).toInt() + 1)
+        if (br <= bl || bb <= bt) return true
+        // A copy: the layer draws it a moment later, and the picture goes on changing. Not recycled.
+        val piece = try {
+            Bitmap.createBitmap(picture, bl - softLeft, bt - softTop, br - bl, bb - bt)
+        } catch (e: Throwable) {
+            Log.w("LiveInk", "the zoomed Pencil's update could not be shown", e)
+            return true
+        }
+        val count = canvas.save()
+        canvas.clipRect(dl.toFloat(), dt.toFloat(), dr.toFloat(), db.toFloat())
+        canvas.drawColor(0, PorterDuff.Mode.CLEAR)
+        canvas.translate(sx, sy)
+        canvas.scale(z, z)
+        canvas.drawBitmap(piece, bl.toFloat(), bt.toFloat(), softPaint)
+        canvas.restoreToCount(count)
+        return true
+    }
+
+    /**
+     * A finished Pencil stroke still on the layer, inside [box], while zoomed and another pen is
+     * writing: laid down at the 100% size on a small picture and shown bigger and smoothed, as
+     * [drawSoft] showed it. Called with the canvas already turned by the zoom.
+     */
+    private fun keptSoft(canvas: Canvas, u: LiveFrame, box: FloatArray) {
+        val x0 = max(box[0], u.left)
+        val y0 = max(box[1], u.top)
+        val x1 = min(box[2], u.left + u.pageW)
+        val y1 = min(box[3], u.top + u.pageH)
+        if (x1 <= x0 || y1 <= y0) return
+        val l = floor(x0).toInt() - 2
+        val t = floor(y0).toInt() - 2
+        val r = ceil(x1).toInt() + 2
+        val b = ceil(y1).toInt() + 2
+        val piece = try {
+            Bitmap.createBitmap(r - l, b - t, Bitmap.Config.ARGB_8888)
+        } catch (e: Throwable) {
+            painter.drawKept(canvas, u, box)
+            return
+        }
+        val on = Canvas(piece)
+        on.translate(-l.toFloat(), -t.toFloat())
+        painter.drawKept(on, u, floatArrayOf(l.toFloat(), t.toFloat(), r.toFloat(), b.toFloat()))
+        canvas.save()
+        canvas.clipRect(x0, y0, x1, y1)
+        // Not recycled afterwards: the layer draws it a moment later.
+        canvas.drawBitmap(piece, l.toFloat(), t.toFloat(), softPaint)
+        canvas.restore()
+    }
+
+    private fun drawFrontIn(canvas: Canvas, param: LiveFrame) {
+        try {
+            if (!param.pump) drawTip(canvas, param)
+            if (param.stroke != backlogStroke) {
+                dropBacklog()
+                backlogStroke = param.stroke
+                latest = null
+            }
+            if (!param.pump) latest = param
+            param.restyle?.let { fillBacklog(param, it) }
+            val from = latest ?: return
+            // Finished tiles go on the layer.
+            while (true) {
+                val d = done.poll() ?: break
+                if (d.gen != gen) {
+                    d.picture?.recycle()
+                    continue
+                }
+                inWork--
+                val picture = d.picture
+                if (picture == null) {
+                    // Never expected: the worker failed. The tile is drawn here, as in Build 96.
+                    painter.draw(canvas, from.boxed(d.box))
+                    touch(d.box)
+                } else if (from !== d.frame && touchedSince(from, d.frame.n, d.box)) {
+                    // The pen came near this tile while it was worked out: its picture is old.
+                    picture.recycle()
+                    if (retry.isEmpty()) retryAt = SystemClock.uptimeMillis() + RETRY_MS
+                    retry.add(d.box)
+                } else {
+                    paste(canvas, from, d.box, picture)
+                }
+            }
+            if (retry.isNotEmpty() && (!penDown || SystemClock.uptimeMillis() >= retryAt)) {
+                backlog.addAll(0, retry)
+                retry.clear()
+            }
+            // The workers get the next tiles, with the stroke as it is now.
+            while (inWork < IN_WORK && backlog.isNotEmpty()) {
+                val box = backlog.removeAt(backlog.size - 1)
+                val g = gen
+                inWork++
+                try {
+                    workers.execute {
+                        val picture = try {
+                            val w = ceil(box[2] - box[0]).toInt()
+                            val h = ceil(box[3] - box[1]).toInt()
+                            val b = Bitmap.createBitmap(max(1, w), max(1, h), Bitmap.Config.ARGB_8888)
+                            val c = Canvas(b)
+                            c.translate(-box[0], -box[1])
+                            workPainter.get()!!.draw(c, from.boxed(box), clear = false)
+                            b
+                        } catch (e: Throwable) {
+                            Log.w("LiveInk", "a tile could not be worked out", e)
+                            null
+                        }
+                        done.add(Done(g, box, from, picture))
+                    }
+                } catch (e: RejectedExecutionException) {
+                    inWork--
+                    painter.draw(canvas, from.boxed(box))
+                    touch(box)
+                }
+            }
+        } finally {
+            val left = backlog.isNotEmpty() || retry.isNotEmpty() || inWork > 0
+            if (left) backlogLeft = true else if (param.seq >= restyleSeq) backlogLeft = false
+            doneSeq = param.seq
+        }
+    }
+
+    /**
+     * The pen's own update. Finished strokes still waiting on this layer (the designer, Build 98:
+     * starting a stroke right after another cut rectangles out of the earlier one, because each
+     * update wiped its box and drew only the stroke being written) are drawn again inside the
+     * box first, oldest first, then the stroke being written on top.
+     */
+    private fun drawTip(canvas: Canvas, f: LiveFrame) {
+        val d = f.dirty
+        var any = false
+        if (!f.clearAll) for (u in f.under) if (reaches(u, d)) { any = true; break }
+        val strip = if (f.standIn) stripFor(f) else null
+        if (!any && strip == null) {
+            painter.draw(canvas, f)
+            return
+        }
+        if (f.clearAll) canvas.drawColor(0, PorterDuff.Mode.CLEAR)
+        // The box is wiped inside the page of the stroke being written, as always.
+        val l = max(d[0], f.left)
+        val t = max(d[1], f.top)
+        val r = min(d[2], f.left + f.pageW)
+        val b = min(d[3], f.top + f.pageH)
+        if (r > l && b > t) {
+            canvas.save()
+            canvas.clipRect(l, t, r, b)
+            canvas.drawColor(0, PorterDuff.Mode.CLEAR)
+            canvas.restore()
+        }
+        val box = floatArrayOf(l, t, r, b)
+        for (u in f.under) {
+            if (!reaches(u, box)) continue
+            // A Pencil stroke's texture is worked out once and kept, then only laid down
+            // (the designer: straightened lines drawn one after another were slow).
+            if (u.pencil != null) {
+                // Zoomed, straight on the layer (another pen is writing): smoothed, as it was shown.
+                if (f.zoom != 1f && !softNow) keptSoft(canvas, u, box) else painter.drawKept(canvas, u, box)
+            } else {
+                painter.draw(canvas, u.boxed(box), clear = false)
+            }
+        }
+        if (strip != null) drawStandIn(canvas, f, strip) else painter.draw(canvas, f, clear = false)
+    }
+
+    // A straightened Pencil line while the pen drags it (the designer: "still super slow when
+    // moving the pen around... I think it should only combine the colors after it's placed. Like
+    // while your pen is holding onto the line, it creates... a line with the exact same texture
+    // and color every single time based on those options. And when you lay it down across
+    // another line, then it picks up the color shading"). The line is drawn again whole at every
+    // update, and working its texture out for where it lies each time could not keep up. So one
+    // short piece of that line, with these settings, is worked out once and kept ([Strip]): its
+    // start, a stretch of its middle and its end. While the pen drags the line, the pieces are
+    // laid along it, turned to its direction, which takes next to no time. When the pen lifts,
+    // the line is worked out in full once, where it lies, with what is under it.
+    /** The ready made piece: [cap] columns at each end are the line's ends, [mid] between them its middle. */
+    private class Strip(val key: String, val picture: Bitmap, val cap: Int, val mid: Int, val half: Int)
+
+    private var strip: Strip? = null
+    private val standInPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val pieceFrom = Rect()
+    private val pieceTo = RectF()
+
+    /** The strip for this line's settings; null for a line too short to need one, or if it cannot be made. */
+    private fun stripFor(f: LiveFrame): Strip? {
+        val s = f.pencil ?: return null
+        if (f.n < 2 || s.style >= 2) return null
+        val dpr = f.scale * f.ptPerDp
+        if (dpr <= 0f) return null
+        // How far the ink reaches to each side of the line, and how long each end is: the round
+        // end, and for the thin tapered style its taper (max(10, 3 x width) dp).
+        val half = ceil(f.reachPx).toInt() + 2
+        val taper = if (s.style == 1) max(10f, s.width / f.ptPerDp * 3f) * dpr else 0f
+        val cap = half + ceil(taper).toInt() + 4
+        val length = hypot(f.xs[f.n - 1] - f.xs[0], f.ys[f.n - 1] - f.ys[0]) * f.scale
+        // A short line is quick to work out as it is, and has no middle to lay pieces along.
+        if (length + 2 * half < 2 * cap + 64) return null
+        val key = "${s.color}/${s.width}/${s.style}/${s.level}/${f.scale}/${f.ptPerDp}"
+        strip?.let { if (it.key == key) return it }
+        return try {
+            val w = 2 * cap + STRIP_MID
+            val h = 2 * half
+            // The same line lying flat, from (half, half) to (w - half, half) in the strip's own
+            // pixels, with a point every dp as a straightened line has.
+            val from = half / f.scale
+            val to = (w - half) / f.scale
+            val count = max(1, ceil((to - from) / f.ptPerDp).toInt())
+            val xs = FloatArray(count + 1) { from + (to - from) * it / count }
+            val ys = FloatArray(count + 1) { half / f.scale }
+            val flat = PencilStroke(s.color, s.width, xs, ys, count + 1, null, s.style, null, null, 0f, null, s.level, null)
+            val picture = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val frame = LiveFrame(
+                false, f.color, f.width, xs, ys, count + 1, f.scale, 0f, 0f, w.toFloat(), h.toFloat(),
+                floatArrayOf(0f, 0f, w.toFloat(), h.toFloat()), ptPerDp = f.ptPerDp, pencil = flat,
+            )
+            painter.draw(Canvas(picture), frame, clear = false)
+            Strip(key, picture, cap, STRIP_MID, half).also { strip = it }
+        } catch (e: Throwable) {
+            Log.w("LiveInk", "the straightened line's stand-in could not be made", e)
+            null
+        }
+    }
+
+    /** Lays the strip's pieces along the line of [f], inside its page. */
+    private fun drawStandIn(canvas: Canvas, f: LiveFrame, st: Strip) {
+        val ax = f.left + f.xs[0] * f.scale
+        val ay = f.top + f.ys[0] * f.scale
+        val bx = f.left + f.xs[f.n - 1] * f.scale
+        val by = f.top + f.ys[f.n - 1] * f.scale
+        val h = st.picture.height
+        val w = st.picture.width
+        // The line runs from x = half to x = half + its length in the strip's own pixels.
+        val total = hypot(bx - ax, by - ay) + 2 * st.half
+        canvas.save()
+        canvas.clipRect(f.left, f.top, f.left + f.pageW, f.top + f.pageH)
+        canvas.translate(ax, ay)
+        canvas.rotate(Math.toDegrees(atan2((by - ay).toDouble(), (bx - ax).toDouble())).toFloat())
+        canvas.translate(-st.half.toFloat(), -st.half.toFloat())
+        // The start.
+        pieceFrom.set(0, 0, st.cap, h)
+        pieceTo.set(0f, 0f, st.cap.toFloat(), h.toFloat())
+        canvas.drawBitmap(st.picture, pieceFrom, pieceTo, standInPaint)
+        // The middle, one stretch after another up to where the end begins.
+        val endAt = total - st.cap
+        var x = st.cap.toFloat()
+        while (x < endAt) {
+            val piece = min(st.mid, ceil(endAt - x).toInt())
+            if (piece <= 0) break
+            pieceFrom.set(st.cap, 0, st.cap + piece, h)
+            pieceTo.set(x, 0f, x + piece, h.toFloat())
+            canvas.drawBitmap(st.picture, pieceFrom, pieceTo, standInPaint)
+            x += piece
+        }
+        // The end.
+        pieceFrom.set(w - st.cap, 0, w, h)
+        pieceTo.set(endAt, 0f, endAt + st.cap, h.toFloat())
+        canvas.drawBitmap(st.picture, pieceFrom, pieceTo, standInPaint)
+        canvas.restore()
+    }
+
+    private fun reaches(u: LiveFrame, d: FloatArray): Boolean {
+        val b = u.inkBox()
+        return b[0] < d[2] && b[2] > d[0] && b[1] < d[3] && b[3] > d[1]
+    }
+
+    /** Clears the tile [box] on the layer and lays its finished [picture] down, inside the page. */
+    private fun paste(canvas: Canvas, f: LiveFrame, box: FloatArray, picture: Bitmap) {
+        val l = max(box[0], f.left)
+        val t = max(box[1], f.top)
+        val r = min(box[2], f.left + f.pageW)
+        val b = min(box[3], f.top + f.pageH)
+        if (r <= l || b <= t) return
+        canvas.save()
+        canvas.clipRect(l, t, r, b)
+        canvas.drawColor(0, PorterDuff.Mode.CLEAR)
+        // Not recycled afterwards: the layer draws it a moment later.
+        canvas.drawBitmap(picture, box[0], box[1], null)
+        canvas.restore()
+        touch(box)
+    }
+
+    /**
+     * Whether the ink in [box] can have changed since the stroke had [n0] points: any point from
+     * the still changing end of that stroke on, in [f] as it is now, whose ink reaches the box.
+     */
+    private fun touchedSince(f: LiveFrame, n0: Int, box: FloatArray): Boolean {
+        var i = min(n0, f.n) - 1
+        if (i < 0) return f.n > 0
+        var back = 0f
+        while (i > 0 && back < f.tailPx) {
+            back += hypot(f.xs[i] - f.xs[i - 1], f.ys[i] - f.ys[i - 1]) * f.scale
+            i--
+        }
+        val pad = f.reachPx
+        for (k in i until f.n) {
+            val x = f.left + f.xs[k] * f.scale
+            val y = f.top + f.ys[k] * f.scale
+            if (x >= box[0] - pad && x <= box[2] + pad && y >= box[1] - pad && y <= box[3] + pad) return true
+        }
+        return false
+    }
+
+    /** The tiles start over or are let go: what the workers still hold is thrown away when it comes. */
+    private fun dropBacklog() {
+        backlog.clear()
+        retry.clear()
+        gen++
+        inWork = 0
+    }
+
+    /** Cuts the stroke's box [box] into tiles and keeps the ones its ink reaches, nearest the pen last. */
+    private fun fillBacklog(f: LiveFrame, box: FloatArray) {
+        dropBacklog()
+        val n = f.n
+        if (n == 0) return
+        val x0 = box[0]
+        val y0 = box[1]
+        val cols = ceil((box[2] - x0) / RESTYLE_TILE).toInt()
+        val rows = ceil((box[3] - y0) / RESTYLE_TILE).toInt()
+        if (cols <= 0 || rows <= 0) return
+        if (cols.toLong() * rows > 4096L) {
+            // Never expected (a box far bigger than a screen): all of it as one tile.
+            backlog.add(box)
+            return
+        }
+        val hit = BooleanArray(cols * rows)
+        val pad = f.reachPx
+        var ax = f.left + f.xs[0] * f.scale
+        var ay = f.top + f.ys[0] * f.scale
+        for (i in 0 until n) {
+            val bx = f.left + f.xs[i] * f.scale
+            val by = f.top + f.ys[i] * f.scale
+            val c0 = floor((min(ax, bx) - pad - x0) / RESTYLE_TILE).toInt().coerceIn(0, cols - 1)
+            val c1 = floor((max(ax, bx) + pad - x0) / RESTYLE_TILE).toInt().coerceIn(0, cols - 1)
+            val r0 = floor((min(ay, by) - pad - y0) / RESTYLE_TILE).toInt().coerceIn(0, rows - 1)
+            val r1 = floor((max(ay, by) + pad - y0) / RESTYLE_TILE).toInt().coerceIn(0, rows - 1)
+            for (r in r0..r1) for (c in c0..c1) hit[r * cols + c] = true
+            ax = bx
+            ay = by
+        }
+        for (r in 0 until rows) for (c in 0 until cols) if (hit[r * cols + c]) {
+            val l = x0 + c * RESTYLE_TILE
+            val t = y0 + r * RESTYLE_TILE
+            backlog.add(floatArrayOf(l, t, min(l + RESTYLE_TILE, box[2]), min(t + RESTYLE_TILE, box[3])))
+        }
+        // The pen is at (ax, ay): the farthest tile first in the list, so the nearest is taken first.
+        backlog.sortByDescending { b ->
+            val dx = (b[0] + b[2]) / 2f - ax
+            val dy = (b[1] + b[3]) / 2f - ay
+            dx * dx + dy * dy
+        }
+    }
+
+    /** Keeps the layer pasting finished tiles in while the pen rests or has lifted. Main thread. */
+    private val pump: Runnable = Runnable {
+        pumping = false
+        if (shown && !veiled && backlogLeft && renderer.isValid()) {
+            // Only when the layer has caught up; the pen's own updates do the rest.
+            if (doneSeq == submitted) submit(LiveFrame(false, 0, 0f, NO_POINTS, NO_POINTS, 0, 1f, 0f, 0f, 0f, 0f, NO_BOX, pump = true))
+            schedulePump()
+        }
+    }
+
+    private fun schedulePump() {
+        if (pumping || !backlogLeft) return
+        pumping = true
+        main.postDelayed(pump, PUMP_MS)
+    }
+
+    init {
+        view.holder.addCallback(object : SurfaceHolder.Callback {
+            override fun surfaceCreated(holder: SurfaceHolder) { surfaceOk = true }
+            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) { surfaceOk = true }
+            override fun surfaceDestroyed(holder: SurfaceHolder) {
+                surfaceOk = false
+                shown = false
+            }
+        })
+    }
+
+    fun begin() {
+        drawing = true
+        penDown = true
+        hideToken++
+        strokeToken++
+        prevN = 0
+        prevStraight = null
+        // Strokes still on the layer stay while their page does not show them yet.
+        clearNext = !shown || waiting == 0
+        if (veiled) {
+            // The layer is still switched off from the Pencil's hand-over (see [pageHasIt]): what
+            // is left on it is cleared with this stroke's first update, and it is switched back
+            // on right after that.
+            veilToken++
+            clearNext = true
+            unveilAfterFirst = true
+        }
+        // A layer that is cleared with this stroke's first update holds no finished strokes.
+        if (clearNext) heldStrokes = emptyList()
+        lastFrame = null
+    }
+
+    /** [last]: the pen has lifted (or the stroke is being kept): this is the stroke as it will stay. */
+    fun show(line: LiveLine, last: Boolean = false) {
+        if (!drawing) begin()
+        if (line.n == 0) return
+        val frame = if (line.straight) {
+            // Straighten lines (item 20): the whole line moves with the pen, so the old line's
+            // box and the new one are both drawn again.
+            val box = line.pixelBox(0)
+            val prev = prevStraight
+            prevStraight = box
+            val union = if (prev == null) box else floatArrayOf(min(prev[0], box[0]), min(prev[1], box[1]), max(prev[2], box[2]), max(prev[3], box[3]))
+            // The Pencil's solid and thin tapered lines are shown with a stand-in while the pen
+            // drags them, and worked out in full once, when the pen lifts.
+            val p = line.pencil
+            line.frame(clearNext, union, standIn = !last && p != null && p.style < 2)
+        } else {
+            if (line.n < prevN) {
+                // Never expected: the points went back. The stroke is drawn over from its start.
+                prevN = 0
+                clearNext = true
+            }
+            val from = if (line.halves != null || line.pencil != null) {
+                // The Fountain: its end taper moves with the pen and a pen held still can press
+                // harder, so the ink changes from where the line says, also with no new point.
+                // The Pencil likewise: its ink near the end changes as the stroke grows.
+                min(line.changedFrom, max(0, min(prevN, line.n) - 2)).coerceAtLeast(0)
+            } else {
+                if (line.n == prevN) return
+                // The line runs through the middles between points, so a new point changes the ink
+                // from the point two back; everything before that is never drawn again.
+                max(0, min(prevN, line.n) - 2)
+            }
+            prevN = line.n
+            line.frame(clearNext, line.pixelBox(from))
+        }
+        if (line.pencil != null || line.veil) pencilOn = true
+        lastFrame = frame
+        submit(frame)
+        shown = true
+        clearNext = false
+        schedulePump()
+        if (unveilAfterFirst) {
+            unveilAfterFirst = false
+            // Not before the switch-off has surely reached the screen, or the two could land in
+            // the wrong order and leave the layer off.
+            val token = veilToken
+            val wait = (veiledAt + VEIL_SETTLE_MS - SystemClock.uptimeMillis()).coerceAtLeast(0L)
+            main.postDelayed({ if (token == veilToken) unveil() }, wait)
+        }
+    }
+
+    fun end(kept: Boolean) {
+        drawing = false
+        penDown = false
+        if (!shown) return
+        // A kept stroke stays on the layer until the layer is cleared; updates of a stroke that
+        // starts before then draw it again inside their boxes ([drawTip]).
+        val last = lastFrame
+        if (kept && last != null) heldStrokes = heldStrokes + last
+        lastFrame = null
+        if (kept) waiting++ else if (waiting == 0) hideNow()
+    }
+
+    fun pageHasIt() {
+        if (waiting > 0) {
+            waiting--
+            // Strokes go on their pages in the order they were written: the oldest one here is
+            // on its page now, so updates wipe it from their boxes again, as they always did.
+            if (heldStrokes.isNotEmpty()) heldStrokes = heldStrokes.drop(1)
+        }
+        if (waiting > 0 || drawing || !shown) return
+        val choreographer = Choreographer.getInstance()
+        if (pencilOn && veil()) {
+            // The Pencil (the designer: the stroke flashed darker when the pen
+            // lifted). Its ink is specks with soft edges, so the stroke on this layer and the
+            // same stroke on its page, both showing for a few frames, look darker. Instead the
+            // whole layer is switched off in the very screen update that first shows the strokes
+            // on their page: Android applies the two together, so they never overlap and never
+            // leave a gap. A few frames later, while the layer cannot be seen, it is cleared and
+            // then switched on again, empty. The old engine's hand-over (commit cb94fde). Every
+            // other pen is handed over as before.
+            veiled = true
+            veiledAt = SystemClock.uptimeMillis()
+            unveilAfterFirst = false
+            hideToken++
+            val token = ++veilToken
+            var frames = 0
+            choreographer.postFrameCallback(object : Choreographer.FrameCallback {
+                override fun doFrame(frameTimeNanos: Long) {
+                    if (token != veilToken) return
+                    frames++
+                    // The stroke is wiped straight off the layer's front first (the designer,
+                    // Build 95: one darker frame a tenth of a second after the lift; the layer
+                    // came back on with the stroke still on it), and the layer is cleared the
+                    // usual way one frame later.
+                    if (frames == VEIL_CLEAR_FRAME) wipe()
+                    if (frames == VEIL_CLEAR_FRAME + 1) hideNow()
+                    if (frames < VEIL_SHOW_FRAME) choreographer.postFrameCallback(this) else unveil()
+                }
+            })
+            return
+        }
+        // The page draws its new picture in the next frame or two; the layer is cleared after that.
+        val token = ++hideToken
+        var frames = 0
+        choreographer.postFrameCallback(object : Choreographer.FrameCallback {
+            override fun doFrame(frameTimeNanos: Long) {
+                if (token != hideToken || drawing || waiting > 0) return
+                if (++frames < 3) choreographer.postFrameCallback(this) else hideNow()
+            }
+        })
+    }
+
+    /** The pages moved: nothing on the layer may stay put above them. */
+    fun pagesMoved() {
+        if (!drawing && shown && waiting == 0) hideNow()
+    }
+
+    private fun hideNow() {
+        hideToken++
+        if (!shown) return
+        shown = false
+        pencilOn = false
+        backlogLeft = false
+        heldStrokes = emptyList()
+        if (renderer.isValid()) renderer.commit()
+    }
+
+    /** Clears the layer's front directly, while it is switched off. It stays [shown] until [hideNow]. */
+    private fun wipe() {
+        if (!shown || !renderer.isValid()) return
+        strokeToken++
+        heldStrokes = emptyList()
+        submit(LiveFrame(true, 0, 0f, NO_POINTS, NO_POINTS, 0, 1f, 0f, 0f, 0f, 0f, NO_BOX))
+    }
+
+    /**
+     * Switches the whole layer off together with the next drawing of the window, which is the one
+     * that first shows the finished strokes on their page. False when that cannot be done; the
+     * layer is then handed over the old way.
+     */
+    private fun veil(): Boolean = try {
+        val layer = view.surfaceControl
+        val root = view.rootSurfaceControl
+        if (root == null || !layer.isValid) false else {
+            root.applyTransactionOnDraw(SurfaceControl.Transaction().setAlpha(layer, 0f))
+            true
+        }
+    } catch (e: Throwable) {
+        Log.w("SliverNotes", "Could not switch the live layer off with the page's drawing", e)
+        false
+    }
+
+    /**
+     * Switches the layer back on. It goes through the renderer's own thread, so it lands after
+     * whatever was last drawn or cleared there, never before.
+     */
+    private fun unveil() {
+        veiled = false
+        val show = Runnable {
+            try {
+                val layer = view.surfaceControl
+                if (layer.isValid) SurfaceControl.Transaction().setAlpha(layer, 1f).apply()
+            } catch (e: Throwable) {
+                Log.w("SliverNotes", "Could not switch the live layer back on", e)
+            }
+        }
+        if (renderer.isValid()) renderer.execute(show) else show.run()
+    }
+
+    fun release() {
+        veilToken++
+        workers.shutdownNow()
+        renderer.release(true)
+        soft = null
+        softCanvas = null
+    }
+
+    companion object {
+        /** The Pencil's hand-over: the layer is cleared this many frames after it was switched off, */
+        private const val VEIL_CLEAR_FRAME = 3
+
+        /** and switched on again at this frame, */
+        private const val VEIL_SHOW_FRAME = 7
+
+        /** and a new stroke waits until this long after the switch-off before switching it on (ms). */
+        private const val VEIL_SETTLE_MS = 50L
+
+        /** A straightened Pencil line's stand-in: how long the kept stretch of its middle is, in pixels. */
+        private const val STRIP_MID = 384
+
+        /** A stroke painted again: the size of one tile in screen pixels, */
+        private const val RESTYLE_TILE = 128f
+
+        /** how many tiles are worked out at once, each by a worker of its own, */
+        private const val IN_WORK = 2
+
+        /** how long a tile the pen came near waits before it is tried again (ms), */
+        private const val RETRY_MS = 200L
+
+        /** and how often the layer is nudged on while the pen rests (ms). */
+        private const val PUMP_MS = 12L
+
+        /** The zoomed Pencil: how far past the changed box the screen is drawn again, in 100% pixels, */
+        private const val SOFT_PAD = 4f
+
+        /** and the most memory its 100% picture may take; past it the Pencil is drawn as in Build 122. */
+        private const val SOFT_MAX_BYTES = 96L * 1024 * 1024
+
+        private val NO_POINTS = FloatArray(0)
+        private val NO_BOX = floatArrayOf(0f, 0f, 0f, 0f)
+
+        fun create(view: SurfaceView): FrontInk? = try {
+            FrontInk(view)
+        } catch (e: Throwable) {
+            Log.w("SliverNotes", "Front buffered layer not available, using the normal drawing", e)
+            null
+        }
+    }
+}
+
+/**
+ * Draws a [LiveFrame]: the solid Ballpoint's line or the Fountain's ink, only the pieces that reach
+ * into the changed box, all in one path so the ink is drawn once, as the whole stroke is. Used on
+ * one thread at a time.
+ */
+internal class LivePainter {
+    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val path = Path()
+
+    /** The Pencil's sums, this painter's own. */
+    private val pencil = PencilInk()
+
+    /**
+     * A finished Pencil stroke still on the live layer, drawn inside [box] (screen pixels). Its
+     * tiles are worked out the first time they are needed and kept with the stroke's update
+     * ([LiveFrame.kept]), so every later update only lays them down. The same pixels as [draw].
+     */
+    fun drawKept(canvas: Canvas, f: LiveFrame, box: FloatArray) {
+        val stroke = f.pencil ?: return
+        val l = max(box[0], f.left)
+        val t = max(box[1], f.top)
+        val r = min(box[2], f.left + f.pageW)
+        val b = min(box[3], f.top + f.pageH)
+        if (r <= l || b <= t || f.n == 0) return
+        canvas.save()
+        canvas.clipRect(l, t, r, b)
+        canvas.translate(f.left, f.top)
+        val texture = f.kept ?: PencilTexture(stroke, f.scale, f.ptPerDp, null).also { f.kept = it }
+        texture.draw(canvas, pencil)
+        canvas.restore()
+    }
+
+    /** [clear]: the box is cleared first (the front layer); never on a normal drawing. */
+    fun draw(canvas: Canvas, f: LiveFrame, clear: Boolean = true) {
+        if (clear && f.clearAll) canvas.drawColor(0, PorterDuff.Mode.CLEAR)
+        // The stroke is cut off at its page's edges.
+        val l = max(f.dirty[0], f.left)
+        val t = max(f.dirty[1], f.top)
+        val r = min(f.dirty[2], f.left + f.pageW)
+        val b = min(f.dirty[3], f.top + f.pageH)
+        if (r <= l || b <= t || f.n == 0) return
+        canvas.save()
+        canvas.clipRect(l, t, r, b)
+        if (clear) canvas.drawColor(0, PorterDuff.Mode.CLEAR)
+        canvas.translate(f.left, f.top)
+        val cx0 = l - f.left
+        val cy0 = t - f.top
+        val cx1 = r - f.left
+        val cy1 = b - f.top
+        val pencilStroke = f.pencil
+        if (pencilStroke != null) {
+            // The Pencil: its texture in this box, pixel for pixel as its page will have it. Its
+            // opacity is holes, never a paler color, so there is no see-through layer.
+            pencil.drawClip(canvas, pencilStroke, f.scale, f.ptPerDp, floatArrayOf(cx0, cy0, cx1, cy1))
+            canvas.restore()
+            return
+        }
+        val mix = f.mix
+        val mixHalves = f.halves
+        if (mix != null && mixHalves != null && !f.nib) {
+            // The Smooth Paintbrush with picked up colors (item 18.3.4): its own way of drawing.
+            drawMixed(canvas, f, mix, mixHalves, cx0, cy0, cx1, cy1)
+            canvas.restore()
+            return
+        }
+        // A see-through color is laid down once for the whole stroke, as on its page.
+        val alpha = f.color ushr 24
+        val layer = if (alpha < 255) canvas.saveLayerAlpha(cx0, cy0, cx1, cy1, alpha) else -1
+        val ink = if (alpha < 255) f.color or 0xFF000000.toInt() else f.color
+        val halves = f.halves
+        if (halves != null) {
+            // The Fountain, the thin tapered Ballpoint or Calligraphy: the same outline the kept
+            // shape is, filled.
+            if (f.nib) buildNib(f, halves, cx0, cy0, cx1, cy1) else buildFountain(f, halves, cx0, cy0, cx1, cy1)
+            if (!path.isEmpty) {
+                canvas.save()
+                canvas.scale(f.scale, f.scale)
+                fill.color = ink
+                canvas.drawPath(path, fill)
+                canvas.restore()
+            }
+        } else {
+            stroke.color = ink
+            val arcs = f.dashArcs
+            if (arcs != null) buildDashed(f, arcs, cx0, cy0, cx1, cy1) else buildPath(f, cx0, cy0, cx1, cy1)
+            if (!path.isEmpty) {
+                canvas.save()
+                canvas.scale(f.scale, f.scale)
+                stroke.strokeWidth = f.width
+                // The Highlighter's flat ends (item 15); every other even line has round ends.
+                stroke.strokeCap = if (f.flat) Paint.Cap.SQUARE else Paint.Cap.ROUND
+                canvas.drawPath(path, stroke)
+                canvas.restore()
+            }
+        }
+        if (layer >= 0) canvas.restoreToCount(layer)
+        canvas.restore()
+    }
+
+    /**
+     * The Smooth Paintbrush with Paint mixing on, once it has picked up color (item 18.3.4; the designer),
+     * the same way its kept shape is drawn (InkShapes.drawMixed): on a layer of its
+     * own, the picked color first, the picked up colors over it, then everything outside the
+     * ink's outline is wiped away; the layer goes down at the stroke's opacity.
+     */
+    private fun drawMixed(canvas: Canvas, f: LiveFrame, mix: LiveMix, halves: FloatArray, cx0: Float, cy0: Float, cx1: Float, cy1: Float) {
+        buildFountain(f, halves, cx0, cy0, cx1, cy1)
+        if (path.isEmpty) return
+        val layer = canvas.saveLayerAlpha(cx0, cy0, cx1, cy1, f.color ushr 24)
+        canvas.scale(f.scale, f.scale)
+        canvas.drawColor(f.color or (0xFF shl 24))
+        val pad = 2f / f.scale
+        mix.draw(canvas, BrushMix.paint(), cx0 / f.scale - pad, cy0 / f.scale - pad, cx1 / f.scale + pad, cy1 / f.scale + pad)
+        canvas.clipOutPath(path)
+        canvas.drawColor(0, PorterDuff.Mode.CLEAR)
+        canvas.restoreToCount(layer)
+    }
+
+    /** The Fountain's pieces that reach into the box (in pixels from the page's corner). */
+    private fun buildFountain(f: LiveFrame, halves: FloatArray, px0: Float, py0: Float, px1: Float, py1: Float) {
+        val xs = f.xs
+        val ys = f.ys
+        val n = min(f.n, halves.size)
+        val pad = 2f / f.scale
+        val cx0 = px0 / f.scale - pad
+        val cy0 = py0 / f.scale - pad
+        val cx1 = px1 / f.scale + pad
+        val cy1 = py1 / f.scale + pad
+        path.rewind()
+        if (n == 0) return
+        if (n == 1) {
+            FountainInk.outline(path, xs, ys, halves, 0, 1, 1f)
+            return
+        }
+        // The last point whose circle is already in the path.
+        var done = -1
+        for (i in 1 until n) {
+            val r = max(halves[i - 1], halves[i])
+            if (max(xs[i - 1], xs[i]) + r < cx0 || min(xs[i - 1], xs[i]) - r > cx1 ||
+                max(ys[i - 1], ys[i]) + r < cy0 || min(ys[i - 1], ys[i]) - r > cy1
+            ) continue
+            if (done < i - 1) FountainInk.circle(path, xs[i - 1], ys[i - 1], halves[i - 1])
+            FountainInk.circle(path, xs[i], ys[i], halves[i])
+            FountainInk.piece(path, xs, ys, halves, i, 1f)
+            done = i
+        }
+    }
+
+    private val nibs = CalligraphyInk.Builder()
+
+    /** Calligraphy's pieces that reach into the box (in pixels from the page's corner). */
+    private fun buildNib(f: LiveFrame, halves: FloatArray, px0: Float, py0: Float, px1: Float, py1: Float) {
+        val xs = f.xs
+        val ys = f.ys
+        val n = min(f.n, halves.size)
+        val pad = 2f / f.scale
+        val cx0 = px0 / f.scale - pad
+        val cy0 = py0 / f.scale - pad
+        val cx1 = px1 / f.scale + pad
+        val cy1 = py1 / f.scale + pad
+        path.rewind()
+        if (n == 0) return
+        if (n == 1) {
+            nibs.outline(path, xs, ys, halves, 0, 1, 1f, f.ptPerDp)
+            return
+        }
+        for (i in 1 until n) {
+            // The nib reaches a little past its half length at its corners.
+            val r = max(halves[i - 1], halves[i]) * 1.05f + f.ptPerDp
+            if (max(xs[i - 1], xs[i]) + r < cx0 || min(xs[i - 1], xs[i]) - r > cx1 ||
+                max(ys[i - 1], ys[i]) + r < cy0 || min(ys[i - 1], ys[i]) - r > cy1
+            ) continue
+            nibs.piece(path, xs, ys, halves, i, 1f, f.ptPerDp)
+        }
+    }
+
+    private val dashPiece = FloatArray(6)
+    private val dasher = BallpointLine.Dasher(path)
+
+    /**
+     * The dashed or dotted Ballpoint's pieces that reach into the box. Each piece lays its dashes
+     * from its own distance along the line, so the dashes in the box are the ones the whole
+     * stroke has.
+     */
+    private fun buildDashed(f: LiveFrame, arcs: FloatArray, px0: Float, py0: Float, px1: Float, py1: Float) {
+        val xs = f.xs
+        val ys = f.ys
+        val n = f.n
+        val pad = f.width / 2f + 2f / f.scale
+        val cx0 = px0 / f.scale - pad
+        val cy0 = py0 / f.scale - pad
+        val cx1 = px1 / f.scale + pad
+        val cy1 = py1 / f.scale + pad
+        path.rewind()
+        if (n == 0) return
+        if (n == 1) {
+            path.moveTo(xs[0], ys[0])
+            path.lineTo(xs[0] + 0.01f, ys[0])
+            return
+        }
+        dasher.start(f.dashStyle, f.width, f.ptPerDp)
+        val p = dashPiece
+        for (i in 1 until min(n, arcs.size)) {
+            BallpointLine.piece(xs, ys, n, i, p)
+            if (max(p[0], max(p[2], p[4])) < cx0 || min(p[0], min(p[2], p[4])) > cx1 ||
+                max(p[1], max(p[3], p[5])) < cy0 || min(p[1], min(p[3], p[5])) > cy1
+            ) {
+                dasher.breakLine()
+                continue
+            }
+            BallpointLine.walk(p, arcs[i], dasher)
+        }
+    }
+
+    private fun buildPath(f: LiveFrame, px0: Float, py0: Float, px1: Float, py1: Float) {
+        val xs = f.xs
+        val ys = f.ys
+        val n = f.n
+        val pad = f.width / 2f + 2f / f.scale
+        val cx0 = px0 / f.scale - pad
+        val cy0 = py0 / f.scale - pad
+        val cx1 = px1 / f.scale + pad
+        val cy1 = py1 / f.scale + pad
+        fun reaches(ax: Float, ay: Float, bx: Float, by: Float, cx: Float, cy: Float) =
+            max(ax, max(bx, cx)) >= cx0 && min(ax, min(bx, cx)) <= cx1 &&
+                max(ay, max(by, cy)) >= cy0 && min(ay, min(by, cy)) <= cy1
+        path.rewind()
+        if (n == 1) {
+            path.moveTo(xs[0], ys[0])
+            path.lineTo(xs[0] + 0.01f, ys[0])
+            return
+        }
+        var open = false
+        var sx = xs[0]
+        var sy = ys[0]
+        for (i in 1 until n - 1) {
+            val ex = (xs[i] + xs[i + 1]) / 2f
+            val ey = (ys[i] + ys[i + 1]) / 2f
+            if (reaches(sx, sy, ex, ey, xs[i], ys[i])) {
+                if (!open) path.moveTo(sx, sy)
+                path.quadTo(xs[i], ys[i], ex, ey)
+                open = true
+            } else {
+                open = false
+            }
+            sx = ex
+            sy = ey
+        }
+        val lx = xs[n - 1]
+        val ly = ys[n - 1]
+        if (reaches(sx, sy, lx, ly, lx, ly)) {
+            if (!open) path.moveTo(sx, sy)
+            path.lineTo(lx, ly)
+        }
+    }
+}
+
+/**
+ * The front buffered layer over the pages. It sits under the page list in the layout, so it never
+ * takes a touch, but its surface is shown above the window, so the live stroke is on top.
+ */
+@Composable
+fun LiveInkLayer(live: LiveInk, modifier: Modifier) {
+    AndroidView(
+        factory = { context ->
+            SurfaceView(context).apply {
+                setZOrderOnTop(true)
+                holder.setFormat(PixelFormat.TRANSLUCENT)
+                live.front = FrontInk.create(this)
+            }
+        },
+        onRelease = {
+            live.front?.release()
+            live.front = null
+        },
+        modifier = modifier,
+    )
+}
+
+/** Draws the live stroke the normal way, only when the front layer could not start. */
+@Composable
+fun LiveInkFallback(live: LiveInk, modifier: Modifier) {
+    val painter = androidx.compose.runtime.remember { LivePainter() }
+    ComposeCanvas(modifier = modifier) {
+        live.tick
+        val f = live.fallback ?: return@ComposeCanvas
+        drawIntoCanvas { painter.draw(it.nativeCanvas, f, clear = false) }
+    }
+}

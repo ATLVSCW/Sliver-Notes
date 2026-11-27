@@ -1,0 +1,8 @@
+Sliver Notes is licensed under the PolyForm Noncommercial License 1.0.0 (see LICENSE).
+
+It is built with these open source parts, each under its own license:
+
+1. AndroidX and Jetpack Compose (Apache License 2.0)
+2. PdfBox-Android (Apache License 2.0)
+3. Material Design Icons (Apache License 2.0)
+4. Protocol Buffers (BSD 3-Clause License)

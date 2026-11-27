@@ -1,0 +1,457 @@
+package com.atlvscw.slivernotes.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
+import com.atlvscw.slivernotes.storage.AddedFont
+import com.atlvscw.slivernotes.storage.FontStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/** What the drawer shows and changes (items 57, 86, 103.2). */
+class DrawerState(
+    val folderName: String,
+    val aToZ: Boolean,
+    val hideNavBar: Boolean,
+    val matchStyle: Boolean,
+    val typing: TypingDefaults,
+    /** The margins a new note starts with (handoff 258.8). */
+    val newMargins: com.atlvscw.slivernotes.note.PageSetup,
+)
+
+class DrawerActions(
+    val onDarkMode: () -> Unit,
+    val onTrash: () -> Unit,
+    val onSort: (Boolean) -> Unit,
+    val onHideNavBar: (Boolean) -> Unit,
+    val onMatchStyle: (Boolean) -> Unit,
+    val onNewMargins: (com.atlvscw.slivernotes.note.PageSetup) -> Unit,
+    val onTypingFont: (String) -> Unit,
+    val onTypingSize: (Int) -> Unit,
+    val onTypingColor: (Int) -> Unit,
+    val onChangeFolder: () -> Unit,
+    val onBackups: () -> Unit,
+    /** Yes to the Readme question: make a new Readme note on home (handoff item 371). */
+    val onReadme: () -> Unit,
+    /** Opens the App lock screen full screen (item 53); with no PIN yet it starts at "Choose a PIN". */
+    val onAppLock: () -> Unit = {},
+)
+
+/** A thin strip along the left edge: dragging right from it opens the drawer (item 103.2). */
+@Composable
+fun DrawerEdge(onOpen: () -> Unit) {
+    val density = LocalDensity.current
+    val openAfter = with(density) { 24.dp.toPx() }
+    Box(
+        modifier = Modifier
+            .fillMaxHeight()
+            .width(16.dp)
+            .pointerInput(Unit) {
+                var moved = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { moved = 0f },
+                    onHorizontalDrag = { change, amount ->
+                        moved += amount
+                        if (moved > openAfter) {
+                            change.consume()
+                            onOpen()
+                        }
+                    },
+                )
+            }
+            .pointerInput(Unit) { detectTapGestures { onOpen() } },
+    )
+}
+
+/**
+ * The home screen's side drawer (items 57, 86, 103.2; sheets 00b, 01b): 300 dp, the home gray
+ * with a 2 dp line on its top, bottom and right; Dark mode and Trash, a thin line, then every
+ * setting, scrolling inside the drawer. The home screen is dimmed behind it.
+ */
+@Composable
+fun Drawer(c: HomeColors, state: DrawerState, actions: DrawerActions, onClose: () -> Unit) {
+    var askFolder by remember { mutableStateOf(false) }
+    // The Readme question (the designer; mock Readme_Mock_5): beside the drawer, lined up with
+    // the Readme row. Where that row's middle is and where this screen starts, in pixels.
+    var askReadme by remember { mutableStateOf(false) }
+    // "Would you like to set an app PIN?" (item 53, sheet 29b), placed like the Readme question.
+    var askLock by remember { mutableStateOf(false) }
+    var lockRowMid by remember { mutableIntStateOf(0) }
+    var lockBoxH by remember { mutableIntStateOf(0) }
+    var readmeRowMid by remember { mutableIntStateOf(0) }
+    var screenTop by remember { mutableIntStateOf(0) }
+    var screenH by remember { mutableIntStateOf(0) }
+    var readmeBoxH by remember { mutableIntStateOf(0) }
+    var fontsOpen by rememberSaveable { mutableStateOf(false) }
+    var marginsOpen by rememberSaveable { mutableStateOf(false) }
+    // The Page size and style screen for new notes (item 41; the designer).
+    var styleOpen by rememberSaveable { mutableStateOf(false) }
+    var styleSummary by remember { mutableStateOf(newNoteSummary(com.atlvscw.slivernotes.note.NewNoteLook.current)) }
+    // The added fonts, for the Fonts row's second line and the Fonts box (item 86).
+    val context = LocalContext.current
+    var fontsVersion by remember { mutableIntStateOf(0) }
+    var addedFonts by remember { mutableStateOf<List<AddedFont>>(emptyList()) }
+    LaunchedEffect(fontsVersion) {
+        addedFonts = withContext(Dispatchers.IO) {
+            // The Sliver Fonts folder in the notes folder is where the fonts live (handoff item 144).
+            FontStore(context).run {
+                try {
+                    sync()
+                } catch (_: Exception) {
+                    // The folder could not be read; the fonts the app already has still show.
+                }
+                list()
+            }
+        }
+    }
+    BackHandler { onClose() }
+    BackHandler(enabled = askFolder) { askFolder = false }
+    BackHandler(enabled = askReadme) { askReadme = false }
+    BackHandler(enabled = askLock) { askLock = false }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .onGloballyPositioned {
+                screenTop = it.positionInRoot().y.roundToInt()
+                screenH = it.size.height
+            },
+    ) {
+        // The dimmed home screen; a tap on it closes the drawer.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.4f))
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClose),
+        )
+        val line = c.menuLine
+        Column(
+            modifier = Modifier
+                .fillMaxHeight()
+                .width(300.dp)
+                .background(c.screen)
+                .drawBehind {
+                    val w = 2.dp.toPx()
+                    drawLine(line, Offset(0f, w / 2), Offset(size.width, w / 2), w)
+                    drawLine(line, Offset(0f, size.height - w / 2), Offset(size.width, size.height - w / 2), w)
+                    drawLine(line, Offset(size.width - w / 2, 0f), Offset(size.width - w / 2, size.height), w)
+                }
+                .pointerInput(Unit) { detectTapGestures { } }
+                .safeDrawingPadding(),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton48(SliverIcons.Menu, "Close menu", c.ink, onClick = onClose)
+                Text(
+                    text = "Sliver Notes",
+                    color = c.title,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(start = 4.dp),
+                )
+            }
+            ThinLine(c)
+            TopRow(SliverIcons.DarkMode, "Dark mode", c, actions.onDarkMode)
+            TopRow(SliverIcons.Trash, "Trash", c, actions.onTrash)
+            ThinLine(c)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Heading("Notes", c)
+                // Opens the Page size and style pop-up beside the drawer (item 41; the designer),
+                // outlined while it is open; the margins for new notes open from its Margins row.
+                SettingRow(
+                    "Page size and style for new notes",
+                    styleSummary,
+                    c,
+                    chevron = true,
+                    lit = styleOpen,
+                    onClick = { styleOpen = true },
+                )
+                SettingSwitch("Sort", if (state.aToZ) "A to Z" else "Z to A", c, state.aToZ, actions.onSort)
+                Heading("Writing", c)
+                SettingSwitch("Hide navigation bar while editing", "After 10 seconds or 4 pen strokes", c, state.hideNavBar, actions.onHideNavBar)
+                SettingSwitch("Match style when pasting", null, c, state.matchStyle, actions.onMatchStyle)
+                SettingRow("Fonts", typingSummary(state.typing, addedFonts), c, chevron = true, onClick = { fontsOpen = true })
+                Heading("Saving", c)
+                SettingRow("Choose folder location", state.folderName, c, chevron = true, onClick = { askFolder = true })
+                SettingRow("Backups", "Up to 30 per note", c, chevron = true, onClick = actions.onBackups)
+                Heading("Privacy", c)
+                // App lock (item 53): the first tap, before any PIN exists, asks first.
+                Box(
+                    modifier = Modifier.onGloballyPositioned {
+                        lockRowMid = (it.positionInRoot().y + it.size.height / 2f).roundToInt()
+                    },
+                ) {
+                    SettingRow("App lock", "PIN and fingerprint", c, chevron = true, lit = askLock, onClick = {
+                        if (com.atlvscw.slivernotes.storage.AppLockStore(context).hasPin) actions.onAppLock() else askLock = true
+                    })
+                }
+                Heading("About", c)
+                SettingRow("Instant save", "Every change saved right away", c, trailing = "Always on", onClick = null)
+                // The Readme row (the designer): it asks first, then makes a new Readme note on home.
+                Box(
+                    modifier = Modifier.onGloballyPositioned {
+                        readmeRowMid = (it.positionInRoot().y + it.size.height / 2f).roundToInt()
+                    },
+                ) {
+                    SettingRow("Readme", "Sliver Notes features, as a note on home", c, lit = askReadme, onClick = { askReadme = true })
+                }
+            }
+        }
+        if (askFolder) {
+            // "Change folder location?" beside the open drawer, never covering it (item 103.2).
+            GrayBox(
+                "Change folder location?",
+                c,
+                onDismiss = { askFolder = false },
+                width = 440.dp,
+                align = Alignment.CenterStart,
+                outerPadding = Modifier.padding(start = 300.dp),
+            ) {
+                PillPair("Yes", "No", c, onLeft = {
+                    askFolder = false
+                    actions.onChangeFolder()
+                }, onRight = { askFolder = false })
+            }
+        }
+        if (askReadme) {
+            // "Put a Readme note about Sliver on your home screen?" just right of the drawer, its
+            // middle level with the Readme row, kept on the screen; the same box and outlined
+            // pills as "Change folder location?" (light and dark mode).
+            GrayBox(
+                "Put a Readme note about Sliver on your home screen?",
+                c,
+                onDismiss = { askReadme = false },
+                width = 440.dp,
+                align = Alignment.TopStart,
+                outerPadding = Modifier
+                    .padding(start = 300.dp)
+                    .offset {
+                        val y = readmeRowMid - screenTop - readmeBoxH / 2
+                        IntOffset(0, y.coerceAtMost(screenH - readmeBoxH).coerceAtLeast(0))
+                    }
+                    .onSizeChanged { readmeBoxH = it.height },
+            ) {
+                PillPair("Yes", "No", c, onLeft = {
+                    askReadme = false
+                    actions.onReadme()
+                }, onRight = { askReadme = false })
+            }
+        }
+        if (askLock) {
+            // Beside the drawer, level with the App lock row; Yes on the left, No on the right.
+            GrayBox(
+                "Would you like to set an app PIN?",
+                c,
+                onDismiss = { askLock = false },
+                width = 440.dp,
+                align = Alignment.TopStart,
+                outerPadding = Modifier
+                    .padding(start = 300.dp)
+                    .offset {
+                        val y = lockRowMid - screenTop - lockBoxH / 2
+                        IntOffset(0, y.coerceAtMost(screenH - lockBoxH).coerceAtLeast(0))
+                    }
+                    .onSizeChanged { lockBoxH = it.height },
+            ) {
+                PillPair("Yes", "No", c, onLeft = {
+                    askLock = false
+                    actions.onAppLock()
+                }, onRight = { askLock = false })
+            }
+        }
+        if (fontsOpen) {
+            FontsBox(
+                c = c,
+                typing = state.typing,
+                added = addedFonts,
+                onFont = actions.onTypingFont,
+                onSize = actions.onTypingSize,
+                onColor = actions.onTypingColor,
+                onFontsChanged = { fontsVersion++ },
+                onClose = { fontsOpen = false },
+            )
+        }
+        if (styleOpen) {
+            NewNoteStyleBox(c, onMargins = { marginsOpen = true }, onClose = {
+                styleOpen = false
+                styleSummary = newNoteSummary(com.atlvscw.slivernotes.note.NewNoteLook.current)
+            })
+        }
+        if (marginsOpen) {
+            // Beside the open drawer, never covering it; a tap off it closes it.
+            TapOff({ marginsOpen = false }) {
+                NewNoteMarginsBox(
+                    setup = state.newMargins,
+                    onChange = actions.onNewMargins,
+                    onClose = { marginsOpen = false },
+                    modifier = Modifier.align(Alignment.CenterStart).padding(start = 316.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThinLine(c: HomeColors) {
+    Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(c.seam))
+}
+
+@Composable
+private fun TopRow(icon: ImageVector, label: String, c: HomeColors, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(64.dp)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 24.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = c.ink, modifier = Modifier.size(26.dp))
+        Text(
+            text = label,
+            color = c.ink,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(start = 20.dp),
+        )
+    }
+}
+
+@Composable
+private fun Heading(text: String, c: HomeColors) {
+    Text(
+        text = text,
+        color = c.title,
+        fontSize = 16.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(top = 14.dp, start = 4.dp),
+    )
+}
+
+@Composable
+private fun SettingFrame(c: HomeColors, onClick: (() -> Unit)?, lit: Boolean = false, content: @Composable () -> Unit) {
+    val shape = RoundedCornerShape(14.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .clip(shape)
+            .background(c.rowFill)
+            .then(
+                when {
+                    // The row whose pop-up is open beside the drawer.
+                    lit -> Modifier.border(2.dp, c.boxLine, shape)
+                    c.dark -> Modifier
+                    else -> Modifier.border(1.dp, c.rowLine, shape)
+                },
+            )
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun SettingWords(title: String, sub: String?, c: HomeColors, modifier: Modifier) {
+    Column(modifier = modifier) {
+        Text(text = title, color = c.menuWords, fontSize = 17.sp, fontWeight = FontWeight.Medium)
+        if (sub != null) {
+            Text(text = sub, color = c.menuWords, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp))
+        }
+    }
+}
+
+@Composable
+private fun SettingRow(
+    title: String,
+    sub: String?,
+    c: HomeColors,
+    chevron: Boolean = false,
+    trailing: String? = null,
+    lit: Boolean = false,
+    onClick: (() -> Unit)?,
+) {
+    SettingFrame(c, onClick, lit) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SettingWords(title, sub, c, Modifier.weight(1f))
+            if (trailing != null) {
+                Text(text = trailing, color = c.menuWords, fontSize = 14.sp, modifier = Modifier.padding(start = 8.dp))
+            }
+            if (chevron) {
+                Icon(SliverIcons.Chevron, contentDescription = null, tint = c.menuWords, modifier = Modifier.size(22.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingSwitch(title: String, sub: String?, c: HomeColors, checked: Boolean, onChange: (Boolean) -> Unit) {
+    SettingFrame(c, onClick = { onChange(!checked) }) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SettingWords(title, sub, c, Modifier.weight(1f))
+            Spacer(Modifier.width(8.dp))
+            SliverSwitch(checked, onChange)
+        }
+    }
+}
