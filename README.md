@@ -12,6 +12,8 @@ Created and designed by ATLVSCW.
 
 <img src="screenshots/book-page.jpg" width="48%" alt="A book page with highlighting"> <img src="screenshots/slope-practice.jpg" width="48%" alt="A graph page with the calculator open">
 
+<img src="screenshots/pens.jpg" width="48%" alt="The pens, with the page panel open">
+
 ## What it is good for
 
 Reading PDF books. Bring in a whole book and write right on its pages.
