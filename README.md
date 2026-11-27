@@ -10,6 +10,8 @@ It works offline. It has no internet access at all, and it collects zero data.
 
 Created and designed by ATLVSCW.
 
+<img src="screenshots/book-page.jpg" width="48%" alt="A book page with highlighting"> <img src="screenshots/slope-practice.jpg" width="48%" alt="A graph page with the calculator open">
+
 ## What it is good for
 
 Reading PDF books. Bring in a whole book and write right on its pages.
