@@ -1,3 +1,5 @@
+<img src="Sliver_Notes_icon.png" width="160" alt="Sliver Notes app icon">
+
 # Sliver Notes
 
 Sliver Notes is a free, work in progress handwriting app for Android tablets. Write, draw and type on the same page, with a set of pens, a highlighter, and your choice of paper.
