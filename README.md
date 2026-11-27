@@ -88,6 +88,21 @@ A Highlighter and a Marker.
 42. **Dark mode:** for the app around your pages.
 43. **App lock:** a PIN and your fingerprint keep your notes private; the recent apps preview stays blank.
 
+## What may come next
+
+### Planned
+
+1. A Textured brush, a second Paintbrush style.
+2. A left hand, right hand switch for the Calligraphy angle.
+3. Share as a Text file and a Markdown file.
+
+### Possible additions
+
+4. Cut out: remove a picture's background right on the tablet, with no internet, to make stickers.
+5. Save lassoed handwriting as a sticker.
+6. GIFs and animated stickers.
+7. Justify for typed text.
+
 ## Before you install
 
 This is a personal project. I made it for my own notes, and I'm sharing it because it may be useful to you. It is very useful to me. Expect some rough spots.
