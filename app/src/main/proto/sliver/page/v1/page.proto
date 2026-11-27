@@ -1,0 +1,181 @@
+// Sliver Notes page format, copied from the design repo: ATLVSCW/sliver,
+// Officials-Designer_Updates/SLIVER_NOTES_MASTER.md, Appendix B section 5 (rev 18).
+// The master is the source of truth. Change this file only when the master changes,
+// and never reuse a field number (Appendix B section 10).
+syntax = "proto3";
+package sliver.page.v1;
+
+// Kotlin and Java only; these options do not change the bytes in the file.
+option java_package = "com.atlvscw.slivernotes.proto";
+option java_multiple_files = true;
+
+// One page. Items are drawn in list order: first item at the bottom, last on top.
+message Page {
+  uint32 format_version = 1;     // same as manifest formatVersion when written
+  repeated Item items = 2;
+}
+
+message Item {
+  fixed64 id = 1;                // random, unique within the note
+  oneof kind {
+    Stroke stroke = 10;
+    TextBlock text = 11;
+    Image image = 12;
+    Tape tape = 13;
+    StickyNote sticky = 14;
+    AudioCard audio = 15;
+    Table table = 16;
+  }
+}
+
+message Rect {                   // points, origin at the page's top left
+  float x = 1;
+  float y = 2;
+  float w = 3;
+  float h = 4;
+}
+
+message Stroke {
+  string tool = 1;               // pen ID from the app's pen list
+  fixed32 color = 2;             // ARGB
+  float width = 3;               // base width in points
+  Rect bounds = 4;               // box around the whole stroke, width included
+  repeated sint32 dx = 5;        // x steps in 1/100 point
+  repeated sint32 dy = 6;        // y steps in 1/100 point
+  repeated uint32 pressure = 7;  // 0 to 4095, one per point; empty when "Pressure changes width" is off
+  reserved 8;                    // dt (drawing speed); never recorded
+  bool straightened = 9;         // made by Straighten lines
+  LineStyle style = 10;          // Ballpoint and Pencil: line style; Paintbrush: brush style; every other pen is SOLID
+  bool paint_mixing = 11;        // Paintbrush Smooth and Textured only: drawn with Paint mixing on (item 18.3.4)
+  repeated uint32 tilt = 12;     // Pencil only: tenths of a degree from straight up (0 upright, 900 flat), one per point
+  repeated uint32 lean = 13;     // Pencil only: direction the pen leans, tenths of a degree (0 to 3599), one per point
+  float tilt_start = 14;         // Pencil only: the "Tilt starts at" angle in degrees when the stroke was drawn
+  float tilt_level = 16;         // Pencil only: the Tilt slider's amount, 0 (upright) to 1 (full shading), when the stroke was drawn with the slider (the designer; no tilt, lean or tilt_start then)
+  UnderMap under = 17;           // Pencil only: the pencil that was already on the page under this stroke when it was drawn (the designer)
+  uint32 taper = 18;             // Paintbrush Smooth only: the Taper slider's step, 1 (longest point) to 5 (even, round ends), when the stroke was drawn (the designer)
+  repeated ErasePath erased = 15; // Pencil and Paintbrush only: where the area eraser went over this stroke (the designer; design repo issue for the master)
+  BrushMix mix = 19;             // Paintbrush Smooth only, drawn with Paint mixing on: the colors the brush picked up along the stroke (the designer). Absent when it picked up none
+}
+
+// What a Smooth Paintbrush stroke drawn with Paint mixing on picked up (item 18.3.4; the designer).
+// The brush carries 16 strips of paint across its width. A row is the 16 strips' colors at one
+// place along the stroke; between rows the colors blend evenly. It is the stroke's own record:
+// erasing or undoing the paint underneath later does not change it.
+message BrushMix {
+  sint32 start = 1;              // the first row's place along the stroke in 1/100 point (below 0: before the first point)
+  repeated uint32 step = 2;      // every later row's place, as a step on from the row before, in 1/100 point
+  bytes lanes = 3;               // each row's 16 strips, 3 bytes a strip (red, green, blue), row by row, deflated (zlib)
+}
+
+// What a Pencil stroke had under it when it was drawn (the designer): for each spot of a grid
+// pinned to the page (cell points a spot), how many times earlier Pencil strokes had passed there.
+// The stroke fills in and darkens over those spots as if it had gone over them itself. It is the
+// stroke's own record: erasing or undoing the strokes underneath later does not change it.
+message UnderMap {
+  sint32 x = 1;                  // the grid's first spot, counted from the page's top left
+  sint32 y = 2;
+  uint32 w = 3;                  // spots across and down
+  uint32 h = 4;
+  bytes cells = 5;               // one byte a spot, row by row, deflated (zlib)
+  float cell = 6;                // the size of a spot in points; 0 means 1.5 (the first builds wrote none)
+}
+
+// One pass of the area eraser over a Pencil or Paintbrush stroke. The stroke is drawn, then every
+// pass is wiped out of it, so the eraser removes only the ink it touched. Points like a stroke's.
+message ErasePath {
+  float radius = 1;              // the eraser circle's radius in points
+  repeated sint32 dx = 2;        // x steps in 1/100 point
+  repeated sint32 dy = 3;        // y steps in 1/100 point
+}
+
+enum LineStyle {
+  SOLID = 0;
+  TAPERED = 1;                   // thin tapered line
+  DASHED = 2;
+  DOTTED = 3;
+  BRUSH_TEXTURED = 4;            // Paintbrush style 2 (Smooth, style 1, is SOLID)
+  reserved 5;                    // Do not build Watercolor. Never reuse 5
+}
+
+message TextBlock {
+  Rect frame = 1;                // where the user tapped, width to the right margin
+  repeated Paragraph paragraphs = 2;
+  bool flows = 3;                // its words go on from the typed text of the page before (handoff item 269)
+  bool mid = 4;                  // with flows: its first paragraph is the rest of that page's last one
+}
+
+message Paragraph {
+  enum Align { LEFT = 0; CENTER = 1; RIGHT = 2; JUSTIFY = 3; }
+  enum ListKind { NONE = 0; BULLET = 1; NUMBER = 2; CHECKBOX = 3; }
+  repeated Run runs = 1;
+  Align align = 2;
+  uint32 indent = 3;             // indent level, 0 = none
+  ListKind list = 4;
+  bool checked = 5;              // only for CHECKBOX
+  bool hanging = 6;              // Hanging indent (design repo issue #51): wrapped lines start one Tab in
+}
+
+message Run {
+  string text = 1;
+  string font = 2;               // font ID, empty = app default
+  float size = 3;                // points, 0 = app default
+  fixed32 color = 4;             // ARGB, 0 = app default ink
+  bool bold = 5;
+  bool italic = 6;
+  bool underline = 7;
+  bool strike = 8;
+}
+
+message Image {
+  string asset = 1;              // sha256 of the file in assets/
+  Rect frame = 2;                // placed size and position, before rotation
+  float rotation = 3;            // degrees clockwise around the frame center
+  Rect crop = 4;                 // visible part of the image, fractions 0 to 1
+  repeated float clip_path = 5;  // lasso crop polygon: x, y pairs, fractions 0 to 1
+  bool locked = 6;
+  reserved 7, 8;                 // anchored_to and wrap_behind; not used
+}
+
+message Tape {
+  repeated float points = 1;     // x, y pairs in points along the tape's center
+  float width = 2;
+  fixed32 color = 3;
+  bool revealed = 4;
+  string pattern = 5;            // ID of one of Sliver's own tape patterns; empty = plain color
+  bool linen = 6;                // fine linen weave on (item 100)
+}
+
+message StickyNote {
+  Rect frame = 1;
+  fixed32 color = 2;
+  repeated Paragraph paragraphs = 3;
+  repeated Stroke strokes = 4;   // ink inside the sticky, in points from the top left of its open square
+  bool position_locked = 5;      // Lock from the long-press menu: the sticky cannot be moved
+  bool content_locked = 6;       // Lock from the 3-dot menu: the drawing and typing inside cannot be edited
+}
+
+message AudioCard {
+  string asset = 1;
+  string title = 2;
+  Rect frame = 3;
+  // Added in the coding chat (the designer, voice recording and audio files, items 101, 102);
+  // for the design chat to write into Appendix B.
+  bool position_locked = 4;      // Lock from the long-press menu: the strip cannot be moved
+  bytes peaks = 5;               // the waveform: one loudness 0 to 255 for each half second
+  bool imported = 6;             // brought in with Insert, Audio file (no Add recording)
+  uint32 duration_ms = 7;        // the clip's length
+}
+
+message Table {
+  Rect frame = 1;
+  uint32 rows = 2;
+  uint32 cols = 3;
+  repeated float col_widths = 4; // points
+  repeated Cell cells = 5;
+}
+
+message Cell {
+  uint32 row = 1;
+  uint32 col = 2;
+  repeated Paragraph paragraphs = 3;
+}

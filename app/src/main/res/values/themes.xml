@@ -1,0 +1,6 @@
+<resources>
+    <!-- Starts in silver, not the system's dark mode (item 57). The app draws its own colors. -->
+    <style name="Theme.SliverNotes" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/home_silver</item>
+    </style>
+</resources>
