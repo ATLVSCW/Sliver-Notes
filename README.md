@@ -10,9 +10,9 @@ It works offline. It has no internet access at all, and it collects zero data.
 
 Created and designed by ATLVSCW.
 
-<img src="screenshots/book-page.jpg" width="48%" alt="A book page with highlighting"> <img src="screenshots/slope-practice.jpg" width="48%" alt="A graph page with the calculator open">
+<a href="screenshots/book-page.jpg"><img src="screenshots/book-page.jpg" width="23%" alt="A book page with highlighting"></a> <a href="screenshots/slope-practice.jpg"><img src="screenshots/slope-practice.jpg" width="23%" alt="A graph page with the calculator open"></a> <a href="screenshots/pens.jpg"><img src="screenshots/pens.jpg" width="23%" alt="The pens, with the page panel open"></a> <a href="screenshots/stickers-and-tape.jpg"><img src="screenshots/stickers-and-tape.jpg" width="23%" alt="Stickers and tape on a picture"></a>
 
-<img src="screenshots/pens.jpg" width="48%" alt="The pens, with the page panel open"> <img src="screenshots/stickers-and-tape.jpg" width="48%" alt="Stickers and tape on a picture">
+Tap a picture to see it full size.
 
 ## What it is good for
 
