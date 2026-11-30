@@ -99,13 +99,15 @@ A Highlighter and a Marker.
 1. A Textured brush, a second Paintbrush style.
 2. A left hand, right hand switch for the Calligraphy angle.
 3. Share as a Text file and a Markdown file.
+4. Export and bake quality: a High quality switch that makes PDF exports and bakes twice as sharp.
+5. Original pictures in PDFs: a switch that puts each picture into the PDF at its full sharpness, cut to its crop.
 
 ### Possible additions
 
-4. Cut out: remove a picture's background right on the tablet, with no internet, to make stickers.
-5. Save lassoed handwriting as a sticker.
-6. GIFs and animated stickers.
-7. Justify for typed text.
+6. Cut out: remove a picture's background right on the tablet, with no internet, to make stickers.
+7. Save lassoed handwriting as a sticker.
+8. GIFs and animated stickers.
+9. Justify for typed text.
 
 ## Before you install
 
