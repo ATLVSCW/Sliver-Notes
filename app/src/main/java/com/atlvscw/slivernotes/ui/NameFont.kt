@@ -15,7 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * The font for note and folder names (item 86, issue #9): the font picked in the Fonts box, never
+ * The font for note and folder names (item 86): the font picked in the Fonts box, never
  * its size or color. Used for tile names on home and in folders, the note title at the top of a
  * note and the Rename folder box. The breadcrumb, drawer and menus keep the app's own font.
  * Null means the app's own font, the same as before a font is picked.
@@ -23,7 +23,7 @@ import kotlinx.coroutines.withContext
 val LocalNameFont = compositionLocalOf<FontFamily?> { null }
 
 /**
- * The ID of the font picked in the Fonts box. Since the designer's change of 2026-11-08 each name keeps the
+ * The ID of the font picked in the Fonts box. Since a change by the designer, each name keeps the
  * font it had when it was made or last renamed: this is the font a new or renamed name gets, and
  * [LocalNameFont] is that font, shown while the name is being typed.
  */

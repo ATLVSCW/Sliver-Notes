@@ -12,7 +12,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.PathParser
 
 /**
- * The title frames of a folder's cover (the designer; handoff items 465 to 472): line work drawn
+ * The title frames of a folder's cover (the designer): line work drawn
  * around the folder's name in the name's own color, never filled unless Fill is on, and then
  * filled in the color picked for it. The designer picked these fourteen from the sheets "Sliver Notes Title
  * Panels Sheet 1" (their numbers there are in each frame's comment).

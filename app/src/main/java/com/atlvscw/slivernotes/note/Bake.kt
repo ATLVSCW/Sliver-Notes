@@ -8,7 +8,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * Bake (the designer, a designer override; handoff item 249): what is on a page becomes part of
+ * Bake (the designer, a designer override): what is on a page becomes part of
  * the page's deepest layer, as one picture, "PDF imaging a page of a note in place instead of
  * sending it away".
  *

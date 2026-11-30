@@ -50,8 +50,8 @@ fun EraserRingLayer(ring: EraserRing, modifier: Modifier) {
 private val EraserRingColor = Color(0xFF979797)
 
 /**
- * One touch of the area eraser as the screen shows it while it moves (the eraser mask, handoff
- * item 429; the reference app's way, items 98, 99, 183.3): the eraser's path, in page points,
+ * One touch of the area eraser as the screen shows it while it moves (the eraser mask;
+ * the reference app's way, items 98, 99, 183.3): the eraser's path, in page points,
  * which the page wipes out of its own ink each time it is drawn. No ink is drawn again until the
  * touch ends. Main thread only.
  */
@@ -85,7 +85,7 @@ object EraseMasks {
     private val wipe = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
         style = android.graphics.Paint.Style.STROKE
         // Square ends: a wide line with round ends is slow for the graphics chip, more so the
-        // bigger it is on the screen (the designer's zoomed-in eraser lag, handoff items 456 and 479). The
+        // bigger it is on the screen (the designer's zoomed-in eraser lag). The
         // round ends are drawn as circles instead ([dot]), so the shape wiped is the same.
         strokeCap = android.graphics.Paint.Cap.BUTT
         color = android.graphics.Color.BLACK
@@ -152,7 +152,7 @@ object EraseMasks {
 }
 
 /**
- * One touch of the eraser (items 16, 22 to 25; handoff item 105, step 3). Like a stroke, it works
+ * One touch of the eraser (items 16, 22 to 25). Like a stroke, it works
  * on the page it starts on. While the pen erases, every other touch is ignored. With a finger
  * (Finger drawing on), a second finger stops erasing and the two fingers move the page; returns
  * true then. The page is saved when the touch ends. The same rules as the eraser taken out in
@@ -198,7 +198,7 @@ internal suspend fun AwaitPointerEventScope.eraseTouch(
     val before = strokes.itemsList
     var changed = false
     var at = toPage(down.position)
-    // The eraser mask (handoff item 429): the plain area eraser only shows its path wiped out of
+    // The eraser mask: the plain area eraser only shows its path wiped out of
     // the ink while it moves; the page's strokes and picture change once, when the touch ends.
     // The stroke eraser and "Erase highlighter only" work as before, pass by pass.
     val masked = mode == Eraser.AREA && !highlighterOnly
@@ -233,7 +233,7 @@ internal suspend fun AwaitPointerEventScope.eraseTouch(
             return
         }
         if (mode == Eraser.STROKE) {
-            // The stroke eraser (handoff item 455): the ink thread takes waiting passes together.
+            // The stroke eraser: the ink thread takes waiting passes together.
             InkPages.erasedSoon(
                 session, page.id, look, widthPx,
                 items = entries.map { it.item },
@@ -282,7 +282,7 @@ internal suspend fun AwaitPointerEventScope.eraseTouch(
         if (run != null && mask != null) {
             if (changed) {
                 // The Pencil and Paintbrush strokes the touch carved are written out now, each
-                // once with all of its passes (handoff item 445), before the page takes the touch.
+                // once with all of its passes, before the page takes the touch.
                 for (pass in InkErase.finish(entries)) InkPages.erasedQuiet(run, pass.removed, pass.added)
                 // The whole touch goes into the page now; the mask goes with the very drawing
                 // that shows the page's repaired picture.

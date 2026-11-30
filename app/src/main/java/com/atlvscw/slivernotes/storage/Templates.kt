@@ -73,8 +73,8 @@ object Templates {
     }
 
     /**
-     * The templates are matched with the "Sliver Templates" folder in the notes folder (handoff
-     * item 407; the designer), so they travel with the notes and a picture or PDF dropped into
+     * The templates are matched with the "Sliver Templates" folder in the notes folder (the
+     * designer), so they travel with the notes and a picture or PDF dropped into
      * that folder becomes a template, named by its file's name. See [FolderMirror].
      */
     @Volatile private var mirror: FolderMirror? = null

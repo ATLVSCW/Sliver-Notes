@@ -41,7 +41,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
 
 /**
- * The scroll bar in a note (master item 112, sheet 06b; handoff items 164 and 166). It lies over
+ * The scroll bar in a note (master item 112, sheet 06b). It lies over
  * the pages' area, outside the scaled area, in screen measures.
  *
  * 1. At rest: 3.5 dp wide, 111 dp tall, round ends, its right side 16 dp in from the right edge,

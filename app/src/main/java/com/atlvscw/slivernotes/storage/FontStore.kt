@@ -26,7 +26,7 @@ class AddedFont(
 /**
  * The fonts added in the Fonts box (item 86).
  *
- * Where they live (the designer, a designer override; handoff item 144): the font files are kept
+ * Where they live (the designer, a designer override): the font files are kept
  * in a folder named "Sliver Fonts" inside the notes folder, so they outlast an uninstall and go
  * along with the notes. Add font copies the picked file there under its own name, and font files
  * put there with a file manager are picked up too. The app hides the folder on its own screens.

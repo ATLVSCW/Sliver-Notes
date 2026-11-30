@@ -15,7 +15,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 
 /**
- * Share and Save image for a locked picture (item 98; the designer, design repo issue #41).
+ * Share and Save image for a locked picture (item 98; the designer).
  * Both give the full original picture, uncropped and untouched, with its hidden information
  * taken out as every export does (item 63; Appendix B section 11): see [MetaStrip].
  */
@@ -129,7 +129,7 @@ object PictureExport {
     }
 
     /**
-     * Clipboard (the designer, design repo issue #43): the full original picture, uncropped,
+     * Clipboard (the designer): the full original picture, uncropped,
      * with its hidden information taken out as for Share, goes on Android's own clipboard, so it
      * pastes into other apps. It opens nothing; Android shows its own small "copied" preview.
      * The copy sits in the app's cache, clip/ (only the newest is kept), handed over by the

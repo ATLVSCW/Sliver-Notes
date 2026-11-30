@@ -2,7 +2,7 @@ package com.atlvscw.slivernotes.note
 
 /**
  * The passes one touch of the area eraser left on a carved stroke (Pencil, Smooth Paintbrush),
- * put together when the touch ends (handoff item 445: the eraser used to write every touched
+ * put together when the touch ends (the eraser used to write every touched
  * stroke out again on every move, each copy with the whole path so far, until memory ran out).
  *
  * The passes are joined exactly as they were when each was written out the moment it happened:

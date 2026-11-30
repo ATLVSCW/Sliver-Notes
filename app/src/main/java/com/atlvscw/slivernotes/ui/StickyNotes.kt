@@ -91,7 +91,7 @@ import kotlin.math.roundToInt
  * Sticky_reshape.png). A sticky sits on its page above the ink, as a closed bar or, while it is
  * open, as a 320 x 320 dp square.
  *
- * The designer's flow (2026-11-20, it changes the master's item 6.2 and 6.6):
+ * The designer's flow (it changes the master's item 6.2 and 6.6):
  * 1. Insert, Sticky note drops a bar 220 x 28 dp in the middle of the screen, selected.
  * 2. Tap a closed sticky: it is selected, with four corner handles like a photo. Drag its middle to
  *    move it, a corner to reshape it (28 x 28 dp at the smallest). Tap off it to finish.

@@ -2,7 +2,7 @@ package com.atlvscw.slivernotes.note
 
 /**
  * The Eraser panel's choices and the eraser's sizes (items 22 to 26; sheet 11). The erasing itself
- * is in [InkErase] (handoff item 105, step 3).
+ * is in [InkErase].
  */
 object Eraser {
     const val STROKE = 0

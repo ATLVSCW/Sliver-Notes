@@ -51,7 +51,7 @@ import kotlinx.coroutines.flow.collectLatest
  *
  * Words, icons and colors are the master's. How far the pages pull, where the hint sits, how fast
  * they spring back and how they glide after a page is added are measured from the designer's screen recording
- * of the reference notes app (2026-11-13, handoff item 148): the pages follow the finger one to
+ * of the reference notes app: the pages follow the finger one to
  * one and stop dead at the full pull; only the full pull adds a page.
  */
 internal class PullToAdd {

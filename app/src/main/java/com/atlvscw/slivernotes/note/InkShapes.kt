@@ -49,7 +49,7 @@ class InkShape(
     /** The Highlighter and the Marker (item 15): drawn behind every other pen's ink. */
     val behind: Boolean = false,
     /**
-     * The Highlighter and the Marker (the designer, handoff items 238 and 241: the Marker acts
+     * The Highlighter and the Marker (the designer: the Marker acts
      * exactly as the Highlighter, with round ends): the stroke is not part of the page's ink
      * picture. It is laid on the page, its PDF and its pictures by itself, multiplied with them
      * ([InkShapes.drawGlaze]), so dark text under it stays dark and white becomes its color.
@@ -58,7 +58,7 @@ class InkShape(
 )
 
 /**
- * The new drawing engine's first piece (handoff items 104 and 105, step 1): kept shapes. The
+ * The new drawing engine's first piece: kept shapes. The
  * saved points stay the truth (Appendix B section 5); a shape is built from them once and can
  * always be built again.
  *
@@ -258,7 +258,7 @@ object InkShapes {
      * Half the ink's width at each point of a thin tapered Ballpoint stroke (item 18.0): 0.6 of
      * the pen's width, tapering over max(10 dp, 3 x width) at each end, with the Fountain's taper
      * curve. A piece left by the area eraser does not taper again: its pressure numbers hold each
-     * point's share of the tapered width as it was (Appendix B section 5, issue #31), and its
+     * point's share of the tapered width as it was (Appendix B section 5), and its
      * widths come from those, so its cut ends are blunt.
      */
     fun taperedHalves(s: Stroke, xs: FloatArray, ys: FloatArray, n: Int): FloatArray {
@@ -498,7 +498,7 @@ object InkShapes {
     }
 
     /**
-     * The Highlighter strokes among [shapes] (the designer, handoff item 238), at [scale] pixels
+     * The Highlighter strokes among [shapes] (the designer), at [scale] pixels
      * per point from the page's top left at the canvas origin, over whatever the canvas already
      * holds (the page, its PDF, its pictures). They go on one layer, each stroke in place of what
      * the layer had there, so Highlighter strokes never build on each other (the designer: "a fresh
@@ -532,7 +532,7 @@ object InkShapes {
     }
 
     /**
-     * [drawGlaze] while the area eraser moves (the eraser mask, handoff item 429): the same layer,
+     * [drawGlaze] while the area eraser moves (the eraser mask): the same layer,
      * with [mask] drawn into it after the strokes and before it is multiplied with the page, so
      * the eraser's path is wiped out of the Highlighter on the screen. [mask] draws at the page's
      * pixels, the page's top left at the canvas origin. Its own copy, so [drawGlaze] is unchanged.
@@ -622,7 +622,7 @@ object InkShapes {
 }
 
 /**
- * The Fountain's ink (master items 18.6 and 19; handoff item 105, step 5), with the numbers of the
+ * The Fountain's ink (master items 18.6 and 19), with the numbers of the
  * pen test page and of the engine taken out in Build 82 (commit cb94fde):
  *
  * 1. Straight pieces from pen point to pen point, round at every point.
@@ -741,7 +741,7 @@ object FountainInk {
 }
 
 /**
- * Calligraphy's ink (master item 18.1; handoff item 105, step 7), as the pen test page draws it
+ * Calligraphy's ink (master item 18.1), as the pen test page draws it
  * (its nib function): a flat nib held at 45 degrees, as long as the pen's width and 0.12 of that
  * thick (never under 1 dp), swept along the line. A stroke along the nib is thin, a stroke across
  * it is thick, and both ends are the nib's own sharp slanted end. Between two pen points the ink

@@ -120,7 +120,7 @@ class PencilStroke(
 }
 
 /**
- * The Pencil (master items 18.4, 18.5, 19 and 113.6; handoff item 105, step 8), drawn the way the
+ * The Pencil (master items 18.4, 18.5, 19 and 113.6), drawn the way the
  * pen test page draws it (pen_reference/Sliver_Pen_Test.html, renderStroke with thinOut, fineOut,
  * crossFill and holeOut), step for step and with its numbers. These are the sums of the engine
  * taken out in Build 82 (commit cb94fde, note/PencilInk.kt), the look the designer accepted in Builds 62 to
@@ -1667,8 +1667,8 @@ class PencilTexture internal constructor(
     }
 
     /**
-     * The texture of this stroke after several passes of the area eraser at once (handoff item
-     * 445: one touch's passes, wiped when the touch ends): [next] is the same stroke with each of
+     * The texture of this stroke after several passes of the area eraser at once (one
+     * touch's passes, wiped when the touch ends): [next] is the same stroke with each of
      * [passes] wiped out, the pass at place i from its point [froms] at i on. [carved]'s own
      * steps for each pass in turn, with each tile read once and written once: the numbers and
      * every tile no pass reaches are shared, and a tile a pass changes is copied and wiped, so
@@ -1782,8 +1782,8 @@ class PencilKeep(val stroke: PencilStroke, @Volatile private var texture: Pencil
         // Whether the last pass this stroke had has more points in [next].
         val grew = was.isNotEmpty() && list.size >= was.size && list[was.size - 1].size > was[was.size - 1].size
         return when {
-            // One touch of the eraser that left the stroke and came back to it (handoff item
-            // 445): more than one pass at once, each wiped in turn.
+            // One touch of the eraser that left the stroke and came back to it:
+            // more than one pass at once, each wiped in turn.
             list.size > was.size + 1 || (list.size == was.size + 1 && grew) -> {
                 if (was.isNotEmpty() && list[was.size - 1].size < was[was.size - 1].size) return PencilKeep(next)
                 val passes = ArrayList<FloatArray>(list.size - was.size + 1)

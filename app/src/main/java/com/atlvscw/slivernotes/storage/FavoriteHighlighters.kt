@@ -9,7 +9,7 @@ import org.json.JSONObject
 import java.util.concurrent.Executors
 
 /**
- * One saved highlighter (item 9 for the Highlighter tool; the designer, handoff 423): the tip
+ * One saved highlighter (item 9 for the Highlighter tool; the designer): the tip
  * (Highlighter or Marker) and everything set on it. The Highlighter's own favorites, apart from
  * the pens'. A copy of [FavoritePens]' ways, so the pens' code is unchanged.
  */
@@ -68,7 +68,7 @@ data class FavoriteHighlighter(
 }
 
 /**
- * The Highlighter tool's favorites (handoff 423): up to 10, oldest first, its own list. Saved with
+ * The Highlighter tool's favorites: up to 10, oldest first, its own list. Saved with
  * the star in the Highlighter panel, picked from its favorites view, removed there with a
  * long-press or in Customize toolbar. Each is one small file, highlighter-<id>.json, in the
  * storage folder's "Favorite pens and colors" folder (item 103.7), beside the pens' files.

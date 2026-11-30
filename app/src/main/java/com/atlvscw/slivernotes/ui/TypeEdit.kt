@@ -112,14 +112,14 @@ private fun TypedText.Style.set(mark: Mark, on: Boolean): TypedText.Style = when
 private const val OPAQUE = 0xFF000000.toInt()
 
 /**
- * Typing on the page (master item 69; handoff items 254 and 262): with the Keyboard tool on, a
+ * Typing on the page (master item 69): with the Keyboard tool on, a
  * tap on the page puts the cursor into the page's typed text, or starts it. Typing follows the
- * page's margins like a word processor (the designer, design repo issue #51): the text starts
+ * page's margins like a word processor (the designer): the text starts
  * at the left margin and wraps at the right one, and a tap picks the place in the text, not a
  * new spot on the page. No visible box. What is typed is saved onto the page after each word, a
  * moment after each pause and when typing ends (hard rule A2), and each save is one Undo step.
  *
- * Every letter has its own look (master item 70; handoff item 267): new letters come out in the
+ * Every letter has its own look (master item 70): new letters come out in the
  * note's typing style (font, size and color), and bold, italic, underline and strikethrough
  * follow the letters at the cursor unless they were picked on the formatting bar.
  */
@@ -212,7 +212,7 @@ class TypeEdit(val session: NoteSession) {
         val startAt: Int,
         /** Null for a block that follows the note's margins; else the free spot it stays at, on its one page. */
         val free: TypedText.Frame?,
-        /** Its words go on from the typed text of the page before (handoff item 269). */
+        /** Its words go on from the typed text of the page before. */
         internal var flows: Boolean = false,
         /** With [flows]: its first paragraph is the rest of that page's last one. */
         internal var mid: Boolean = false,
@@ -695,7 +695,7 @@ class TypeEdit(val session: NoteSession) {
     }
 
     /**
-     * Word's shortcuts on a plugged in keyboard (the designer, handoff 283.2): Ctrl+B Bold,
+     * Word's shortcuts on a plugged in keyboard (the designer): Ctrl+B Bold,
      * Ctrl+I Italic, Ctrl+U Underline, Ctrl+T Hanging indent, Ctrl+Enter page break; Ctrl+L Left,
      * Ctrl+E Center, Ctrl+R Right (the designer). True when [keyCode], pressed with
      * Ctrl, was one of them. Not Ctrl+Z or Ctrl+Y: the designer left Undo and Redo out.
@@ -744,7 +744,7 @@ class TypeEdit(val session: NoteSession) {
             try {
                 val newId = session.addBlankPagesAfter(afterId, 1).firstOrNull() ?: return@launch
                 // The added page is its own Undo step, recorded before the two word steps, so
-                // the third Undo takes it out again (the designer, handoff 301.1). Done the
+                // the third Undo takes it out again (the designer). Done the
                 // way pasted pages are undone.
                 InkHistory.of(session).removed(
                     com.atlvscw.slivernotes.note.NoteHistory.PageRemoval(emptyList(), pasted = true, pageIds = listOf(newId)),
@@ -818,7 +818,7 @@ class TypeEdit(val session: NoteSession) {
     private var columnAt = -1
 
     /**
-     * The Up or Down key (the designer, handoff 278.6): the cursor goes to the line above or
+     * The Up or Down key (the designer): the cursor goes to the line above or
      * below as the words are laid out on the page, keeping its column, and on to the page
      * before or after. (The hidden box holds each paragraph as one long line, so its own Up
      * and Down would jump a whole paragraph.) With Shift ([extend]) it selects. On the first
@@ -851,7 +851,7 @@ class TypeEdit(val session: NoteSession) {
             val otherSeg = a.segs.getOrNull(next)
             if (other == null || otherSeg == null || other.spare) {
                 // The page before or after has words of its own: the cursor goes on into them,
-                // the way Word does (the designer, handoff 301.2). Not while selecting.
+                // the way Word does (the designer). Not while selecting.
                 if (!extend && cross(a, seg.pageId, up, x)) return true
                 if (up) 0 else a.text.length
             } else {
@@ -872,7 +872,7 @@ class TypeEdit(val session: NoteSession) {
     }
 
     /**
-     * Up or Down past the edge of [a]'s words (the designer, handoff 301.2): when the page
+     * Up or Down past the edge of [a]'s words (the designer): when the page
      * right before or after [fromPageId] holds typed words of its own (a separate block), typing
      * goes on in them, with the cursor on their last line (Up) or their first (Down), at the
      * column [x]. True when the key was taken: also while that page is still being read in, and
@@ -1356,7 +1356,7 @@ class TypeEdit(val session: NoteSession) {
     }
 
     /**
-     * Hanging indent of the paragraph the cursor is in (design repo issue #51); null when no
+     * Hanging indent of the paragraph the cursor is in; null when no
      * typing is under way, so there is no paragraph to show or change.
      */
     fun hanging(): Boolean? {
@@ -2061,7 +2061,7 @@ private class BoxState {
 private const val KEYBOARD_WAIT_MS = 5000L
 
 /**
- * Watches for a physical keyboard (the designer, handoff 284.1): while one is connected the
+ * Watches for a physical keyboard (the designer): while one is connected the
  * on-screen keyboard is never asked for, and after it cuts off the on-screen keyboard waits
  * [KEYBOARD_WAIT_MS], so a short dropout shows nothing. Kept for the whole app, not the note
  * screen, so the wait holds even if Android makes the screen again when the keyboard goes.

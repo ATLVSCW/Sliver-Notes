@@ -31,7 +31,7 @@ class AppSettings(context: Context) {
         }
 
     /**
-     * The margins a new note starts with (the designer; handoff 258.8): Top,
+     * The margins a new note starts with (the designer): Top,
      * Bottom, Left, Right and the Equal margins switch, 1 inch all round until changed. Only
      * those are kept; Tab, line spacing and the page header are each note's own.
      */
@@ -377,7 +377,7 @@ class AppSettings(context: Context) {
             prefs.edit().putBoolean(KEY_ERASE_TAPE, value).commit()
         }
 
-    // ---- Calculator (handoff item 362; the designer) ----
+    // ---- Calculator (the designer) ----
 
     /** The Scientific switch, off to start; it stays as last set. */
     var calcScientific: Boolean
@@ -436,7 +436,7 @@ class AppSettings(context: Context) {
         }
 
     /**
-     * The Highlighter tool's "Adjust thickness to text" (item 15; the designer, handoff 423), for
+     * The Highlighter tool's "Adjust thickness to text" (item 15; the designer), for
      * both tips, off to start: a stroke started on a typed line is as thick as that line's letters.
      */
     var highlighterAdjust: Boolean

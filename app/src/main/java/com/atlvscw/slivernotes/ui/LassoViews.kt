@@ -258,7 +258,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawLassoHandles(b:
 
 /**
  * The lasso menu (item 34): Cut, Copy, Delete, Change style, and the 3-dot button with Paste and
- * Bake ink (handoff item 249). It
+ * Bake ink. It
  * sits 8 dp above the rotate knob's place (28 dp above the box), at full size whatever the zoom,
  * or under the box when there is no room above. Change style opens its panel beside the selection.
  */
@@ -333,7 +333,7 @@ private fun LassoMenu(edit: LassoEdit, sel: StrokeSelection, scale: Float) {
                         .clip(RoundedCornerShape(10.dp))
                         .background(MenuFill),
                 ) {
-                    // Paste, then Bake ink under it (the designer, handoff item 249). A tap on
+                    // Paste, then Bake ink under it (the designer). A tap on
                     // Bake ink turns this small menu into its question, Yes on the left and No on
                     // the right; No closes the 3-dot menu and leaves the lasso menu and the
                     // selection as they are.

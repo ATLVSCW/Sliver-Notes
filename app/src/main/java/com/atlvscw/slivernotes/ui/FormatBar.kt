@@ -111,8 +111,8 @@ private val BoxViolet = Color(0xFF7F00FF)
 private val BoxLine = Color(0x33F2F2F7)
 
 /**
- * The formatting bar's buttons after the close X, left to right (the designer, handoff item
- * 257.9; new order the designer: the keyboard button first, Alignment after Strikethrough,
+ * The formatting bar's buttons after the close X, left to right (the designer;
+ * new order the designer: the keyboard button first, Alignment after Strikethrough,
  * Bullets and Numbering after Indent).
  */
 enum class FormatButton(val label: String) {
@@ -137,7 +137,7 @@ enum class FormatButton(val label: String) {
 }
 
 /**
- * The formatting bar (master item 70; sheet 25; the designer's order of 2026-11-15): 42 dp, right under the
+ * The formatting bar (master item 70; sheet 25; the designer's order): 42 dp, right under the
  * toolbar, in the toolbar's gray. A plain white close X on the left (the designer: no ring),
  * then the buttons, the first one under the toolbar's first icon. Margins, Clipboard, Font, Size
  * and Text color each open a box under the bar ([open] is the one open now) and are lit while it is
@@ -280,7 +280,7 @@ private fun FormatIcon(button: FormatButton, keyboardOff: Boolean, align: Paragr
         FormatButton.Underline -> UnderlineGlyph()
         FormatButton.Strikethrough -> Glyph("S", decoration = TextDecoration.LineThrough)
         FormatButton.Clipboard -> Canvas(modifier = down) { drawClipboard() }
-        // The designer's drawing (2026-11-18): a capital A whose crossbar is a thinner two-headed arrow.
+        // The designer's drawing: a capital A whose crossbar is a thinner two-headed arrow.
         FormatButton.Alignment -> Canvas(modifier = down) { drawAlignA() }
         else -> Canvas(modifier = down) { drawFormatIcon(button, keyboardOff) }
     }
@@ -539,7 +539,7 @@ private fun DrawScope.drawAlign(align: Paragraph.Align) {
 }
 
 /**
- * The Alignment button (the designer's drawing, 2026-11-18): a capital A, its crossbar a thinner arrow
+ * The Alignment button (the designer's drawing): a capital A, its crossbar a thinner arrow
  * running out past both legs with a head at each end, on a 24 x 24 grid.
  */
 private fun DrawScope.drawAlignA() {
@@ -588,8 +588,8 @@ fun AlignMenu(onPick: (Paragraph.Align) -> Unit, modifier: Modifier = Modifier) 
 enum class ClipAction { Copy, Paste, SelectAll, Cut }
 
 /**
- * The clipboard button's own mini menu, right under the button (the designer;
- * handoff 278.5): Copy, Paste, Select all, Cut, in that order. There is never a floating bubble
+ * The clipboard button's own mini menu, right under the button (the designer):
+ * Copy, Paste, Select all, Cut, in that order. There is never a floating bubble
  * over the words. A row does its job and the menu closes.
  */
 @Composable
@@ -633,7 +633,7 @@ private fun ClipRow(label: String, onTap: () -> Unit, icon: @Composable () -> Un
 }
 
 /**
- * The Margins box (the designer, design repo issue #51; handoff items 257.7, 259 to 261): a
+ * The Margins box (the designer): a
  * small box right under the formatting bar, in the pen panels' look. Top, Bottom, Left and Right
  * sliders (0 to 3 inches in tenths), the Equal margins switch (Left and Right move together,
  * and Top and Bottom), the Tab slider (0.1 to 2 inches), the Line spacing slider (1.0 to 3.0).
@@ -729,7 +729,7 @@ fun MarginsBox(
         BoxDivider()
         MarginSlider("Line spacing", spacing, 10, 30, String.format(Locale.US, "%.1f", spacing / 10f), { spacing = it }, { send() })
         BoxDivider()
-        // The page header (issue #51 point 11): the name and the page number at the top right
+        // The page header: the name and the page number at the top right
         // of every page. The name is the one thing typed in this box; the note takes it a
         // moment after the typing stops, and on Done.
         BoxSwitch("Page header", setup.header) { on -> onChange(setup.copy(header = on, headerName = name.trim())) }
@@ -814,7 +814,7 @@ fun MarginsBox(
 }
 
 /**
- * The margins a new note starts with (the designer; handoff 258.8): the Margins
+ * The margins a new note starts with (the designer): the Margins
  * box's own four sliders and its Equal margins switch, in the same look, opened from the slide
  * drawer's "Page size and style for new notes" row. [onChange] is told once a slider is let go
  * or the switch is flipped.
@@ -1095,7 +1095,7 @@ fun FontBox(picked: String, onPick: (String) -> Unit, onClose: () -> Unit, modif
     ) {
         // The font in use, in a box beside the title (the designer, a marked picture of
         // Build 340: "put the one it is set on in a box here"): its name in its own font, in a
-        // thin outlined box that takes the rest of the row. Never filled (rule 24).
+        // thin outlined box that takes the rest of the row. Never filled.
         val inUse = if (picked in FontStore.BUILT_IN) picked else added.firstOrNull { it.id == picked }?.name
         val inUseFamily = when (picked) {
             "Serif" -> FontFamily.Serif
@@ -1225,7 +1225,7 @@ private fun StepGlyph(plus: Boolean, onClick: () -> Unit) {
 
 /**
  * The Text color box under the formatting bar (item 70: the color wheel and favorites, black
- * by default), laid out like the Fonts box's Color rows (handoff item 251). Top: black and
+ * by default), laid out like the Fonts box's Color rows. Top: black and
  * white, which are always there, the color wheel, then the pens' four newest recent colors.
  * Bottom: the pens' first seven favorite colors. A place with no color yet is a dashed ring.
  * [color] is the color at the cursor or of the selected words.

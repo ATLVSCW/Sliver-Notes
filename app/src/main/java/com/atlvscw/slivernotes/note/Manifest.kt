@@ -151,7 +151,7 @@ class Manifest private constructor(val json: JSONObject) {
         )
     }
 
-    /** The page setup for typed text (the Margins box; design repo issue #51). Missing: the defaults. */
+    /** The page setup for typed text (the Margins box). Missing: the defaults. */
     var pageSetup: PageSetup
         get() = PageSetup.parse(json.optJSONObject("margins"))
         set(value) { json.put("margins", value.toJson()) }

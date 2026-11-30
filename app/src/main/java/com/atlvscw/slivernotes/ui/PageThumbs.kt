@@ -92,7 +92,7 @@ object PageThumbs {
             if (pdf != null) canvas.drawBitmap(pdf, null, RectF(0f, 0f, widthPx.toFloat(), heightPx.toFloat()), paint)
         }
         if (page == null) return bitmap
-        // Pictures sit under the ink (issue #40). Each is read small, just for this drawing,
+        // Pictures sit under the ink. Each is read small, just for this drawing,
         // unless its big copy is already in memory.
         for ((_, pic) in Pictures.of(page.itemsList)) {
             // The big copy is used only when it can be drawn into a plain picture.
@@ -108,7 +108,7 @@ object PageThumbs {
                 canvas, page.itemsList, scale,
                 com.atlvscw.slivernotes.note.TypedText.On(look.width, look.height, session.pageSetup),
             )
-            // The page header, as on the page (issue #51 point 11).
+            // The page header, as on the page.
             val number = session.pages.indexOfFirst { it.id == info.id } + 1
             if (number > 0) {
                 com.atlvscw.slivernotes.note.TypedText.drawHeader(

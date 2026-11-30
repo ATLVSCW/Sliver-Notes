@@ -1,4 +1,4 @@
-# Readme note text (handoff rule 22: keep this matching the app). The app reads this file; everything above "## Start" is left out. It is one continuous text: the app cuts it into pages where each page is full.
+# Readme note text (keep this matching the app). The app reads this file; everything above "## Start" is left out. It is one continuous text: the app cuts it into pages where each page is full.
 
 ## Start
 

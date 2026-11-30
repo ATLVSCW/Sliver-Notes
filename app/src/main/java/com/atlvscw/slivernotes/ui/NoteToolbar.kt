@@ -79,9 +79,9 @@ object ToolbarButtons {
         "pagelock" to "Page lock", "laser" to "Laser pointer", "finger" to "Finger drawing",
         // The reading bookmark (the designer): moves and hides like the others.
         "bookmark" to "Bookmark",
-        // The calculator (handoff item 362; the designer).
+        // The calculator (the designer).
         "calculator" to "Calculator",
-        // Stickers (handoff item 406; the designer): at the end of the toolbar to start.
+        // Stickers (the designer): at the end of the toolbar to start.
         "stickers" to "Stickers",
     )
 
@@ -170,10 +170,10 @@ fun NoteToolbar(
     bookmarked: Boolean = false,
     onBookmark: (Rect) -> Unit = {},
     onBookmarkLong: () -> Unit = {},
-    /** The calculator (handoff item 362): in the purple circle while its panel is open. */
+    /** The calculator: in the purple circle while its panel is open. */
     calculatorOpen: Boolean = false,
     onCalculator: (Rect) -> Unit = {},
-    /** Stickers (handoff item 406): in the purple circle while its panel is open. */
+    /** Stickers: in the purple circle while its panel is open. */
     stickersOpen: Boolean = false,
     onStickers: (Rect) -> Unit = {},
 ) {
@@ -250,7 +250,7 @@ private fun ToolButton(
     dimmed: Boolean = false,
     tint: Color = ToolbarIcon,
     /**
-     * Undo and Redo (item 75; the designer, issue #33): each tap flashes the button Sliver
+     * Undo and Redo (item 75; the designer): each tap flashes the button Sliver
      * purple, so it is clear the tap landed even before the change shows. Starting numbers, for the designer
      * to change after seeing them: a full purple circle at once, held for 200 ms, then gone at
      * once with no fade (the designer: the fade "turns from sliver purple to pink"), the same in

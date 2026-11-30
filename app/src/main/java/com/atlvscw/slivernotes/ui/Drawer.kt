@@ -65,7 +65,7 @@ class DrawerState(
     val hideNavBar: Boolean,
     val matchStyle: Boolean,
     val typing: TypingDefaults,
-    /** The margins a new note starts with (handoff 258.8). */
+    /** The margins a new note starts with. */
     val newMargins: com.atlvscw.slivernotes.note.PageSetup,
 )
 
@@ -81,7 +81,7 @@ class DrawerActions(
     val onTypingColor: (Int) -> Unit,
     val onChangeFolder: () -> Unit,
     val onBackups: () -> Unit,
-    /** Yes to the Readme question: make a new Readme note on home (handoff item 371). */
+    /** Yes to the Readme question: make a new Readme note on home. */
     val onReadme: () -> Unit,
     /** Opens the App lock screen full screen (item 53); with no PIN yet it starts at "Choose a PIN". */
     val onAppLock: () -> Unit = {},
@@ -143,7 +143,7 @@ fun Drawer(c: HomeColors, state: DrawerState, actions: DrawerActions, onClose: (
     var addedFonts by remember { mutableStateOf<List<AddedFont>>(emptyList()) }
     LaunchedEffect(fontsVersion) {
         addedFonts = withContext(Dispatchers.IO) {
-            // The Sliver Fonts folder in the notes folder is where the fonts live (handoff item 144).
+            // The Sliver Fonts folder in the notes folder is where the fonts live.
             FontStore(context).run {
                 try {
                     sync()

@@ -16,7 +16,7 @@ import org.json.JSONObject
 
 /**
  * Keeps a collection the app holds inside itself matched with a folder of plain files in the
- * notes folder (the designer; handoff item 407): "Sliver Stickers" for the sticker collection
+ * notes folder (the designer): "Sliver Stickers" for the sticker collection
  * and "Sliver Templates" for the Custom tab's templates. The folder travels with the notes, so
  * the collection comes back after the app is installed again, and a picture dropped into the
  * folder with any file manager becomes a sticker or a template.

@@ -275,7 +275,7 @@ object SliverIcons {
         arcTo(2.5f, 2.5f, 0f, isMoreThanHalf = true, isPositiveArc = true, x1 = 12f, y1 = 12.5f)
     }
 
-    /** Bake (handoff item 249): layers pressed into one. Sliver's own drawing. */
+    /** Bake: layers pressed into one. Sliver's own drawing. */
     val Bake = lineIcon("bake", 1.7f) {
         moveTo(12f, 3.5f); lineTo(20f, 8f); lineTo(12f, 12.5f); lineTo(4f, 8f); close()
         moveTo(4f, 12.5f); lineTo(12f, 17f); lineTo(20f, 12.5f)

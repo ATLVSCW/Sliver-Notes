@@ -39,8 +39,8 @@ class PageDelta(val pageId: String, val removed: List<Placed>, val added: List<P
 }
 
 /**
- * Undo and Redo for one open note (master item 27; Appendix B section 9, Drawing rule 7; handoff
- * item 105, step 4). Small steps that name the items they change, so only those strokes' boxes on
+ * Undo and Redo for one open note (master item 27; Appendix B section 9, Drawing rule 7).
+ * Small steps that name the items they change, so only those strokes' boxes on
  * the page picture are drawn again. In memory only: no step limit while the note is open, and
  * leaving the note clears it. If Android warns that memory is low, [trim] drops the oldest half.
  * Main thread only.
@@ -58,7 +58,7 @@ class NoteHistory internal constructor() {
     )
 
     /**
-     * Pages baked (handoff item 249): each old page was taken out and a new page with the baked
+     * Pages baked: each old page was taken out and a new page with the baked
      * picture took its place. Undo puts the old pages back and takes the new ones out; Redo does
      * the opposite. [old] and [new] hold the pages that are out of the note at the moment.
      */
@@ -248,7 +248,7 @@ class NoteHistory internal constructor() {
                 dirty[2] = max(dirty[2], b[2] + 1f)
                 dirty[3] = max(dirty[3], b[3] + 1f)
             }
-            // Undo pieces (handoff item 477): where the page's picture of this box was kept from
+            // Undo pieces: where the page's picture of this box was kept from
             // before the change, it is laid back in; otherwise the box is drawn again as before.
             InkPages.undone(
                 session, d.pageId, look,

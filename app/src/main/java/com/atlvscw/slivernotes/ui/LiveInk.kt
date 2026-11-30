@@ -45,7 +45,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * The stroke being drawn (master Appendix B section 9, Drawing rule 5; handoff item 105, step 2).
+ * The stroke being drawn (master Appendix B section 9, Drawing rule 5).
  * It is shown on its own front layer, Android's front buffered rendering (androidx graphics-core),
  * which puts it on the screen without waiting for the next frame. No point is ever guessed ahead
  * of the pen (item 21).
@@ -74,14 +74,14 @@ class LiveInk {
     private fun layer(): FrontInk? = front?.takeIf { it.ready }
 
     /**
-     * The zoom (handoff item 152). The layer is as big as the pages' area on the screen and is
+     * The zoom. The layer is as big as the pages' area on the screen and is
      * never stretched. The pen's code still gives every stroke in the pages' own 100% measures;
      * the layer turns its canvas by the zoom ([zoom], 1 is 100%) and moves it to where the pages'
      * left edge is on the screen ([shiftX], in screen pixels), the very same way the pages
      * themselves are shown. So the outline pens are drawn at the zoom's own sharpness, the same
      * as on the page's sharp picture. The Pencil's texture is drawn as at 100% onto one picture
      * of the layer and that picture is shown bigger and smoothed, the same as on the page
-     * ([FrontInk.drawSoft], handoff item 154).
+     * ([FrontInk.drawSoft]).
      */
     private var zoom = 1f
     private var shiftX = 0f
@@ -486,7 +486,7 @@ internal class FrontInk private constructor(private val view: SurfaceView) {
         }
     }
 
-    // ---- The Pencil while zoomed (handoff item 154; the designer, Build 122) ----
+    // ---- The Pencil while zoomed (the designer, Build 122) ----
     //
     // Build 122 drew the Pencil's texture through the canvas turned by the zoom, one small box
     // after another as the pen moved. The Pencil is texture, not an outline: each box ended

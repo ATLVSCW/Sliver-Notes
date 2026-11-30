@@ -683,7 +683,7 @@ fun HomeScreen(
                 )
             }
             // The +, open file and 3-dot buttons sit just above the tiles, at the right (the designer,
-            // from the designer's own mock-up; handoff 312). The row is there on the home
+            // from the designer's own mock-up). The row is there on the home
             // screen and inside folders alike, so the tiles start at the same height on both;
             // in select mode its room stays and the buttons go.
             Box(modifier = Modifier.fillMaxWidth()) {
@@ -1017,7 +1017,7 @@ private fun Header(
 
 /**
  * + (a 36 dp circle), open file and 3-dot (item 55), in their own row just above
- * the tiles (the designer; handoff 312). The open file button and the three dots are drawn as
+ * the tiles (the designer). The open file button and the three dots are drawn as
  * 26 dp tall, inside the + circle's 36 (the designer), each in the middle of its button.
  */
 @Composable

@@ -14,7 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * The sticker collection (the designer; handoff item 406): pictures the user added to use as
+ * The sticker collection (the designer): pictures the user added to use as
  * stickers, kept inside the app as stickers/<sha256>.<ext>, each file exactly as it was picked
  * (a see-through PNG stays see-through). Nothing leaves the tablet. A sticker put on a page is an
  * ordinary picture in that note's own file, so deleting one from the collection never changes a
@@ -32,7 +32,7 @@ object StickerStore {
     private const val FAVORITES = "favorites.txt"
 
     /**
-     * The starred stickers (the designer; handoff item 408), by their files' names here. Kept in
+     * The starred stickers (the designer), by their files' names here. Kept in
      * favorites.txt, with a copy of it in the Sliver Stickers folder so the stars travel with
      * the notes (a sticker's name here is made from its picture, so it is the same after the app
      * is installed again).
@@ -72,8 +72,8 @@ object StickerStore {
     }
 
     /**
-     * The collection is matched with the "Sliver Stickers" folder in the notes folder (handoff
-     * item 407; the designer), so it travels with the notes and a picture dropped into that
+     * The collection is matched with the "Sliver Stickers" folder in the notes folder (the
+     * designer), so it travels with the notes and a picture dropped into that
      * folder becomes a sticker. See [FolderMirror].
      */
     @Volatile private var mirror: FolderMirror? = null
@@ -223,7 +223,7 @@ object StickerStore {
     }
 
     /**
-     * The keyboard sticker button (the designer; handoff items 415.3, 420, 421): adds the one
+     * The keyboard sticker button (the designer): adds the one
      * picture a keyboard sent, first in the collection, and writes it into the Sliver Stickers
      * folder. Returns its file's name, or null when it could not be read. Its own copy of [add]'s
      * steps, so [add] is unchanged.

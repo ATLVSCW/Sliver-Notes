@@ -141,7 +141,7 @@ fun CoverBox(
         return Offset(o.x.coerceIn(squarePx - w, 0f), o.y.coerceIn(squarePx - h, 0f))
     }
 
-    // Choose image: the gallery apps themselves, as Insert does (the designer, issue #41).
+    // Choose image: the gallery apps themselves, as Insert does (the designer).
     val choose = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val uri = result.data?.data
         if (result.resultCode != android.app.Activity.RESULT_OK || uri == null) return@rememberLauncherForActivityResult
@@ -252,7 +252,7 @@ fun CoverBox(
                 CoverTab("Color and pattern", kind == CoverKind.Color, c) { kind = CoverKind.Color }
             }
             // The preview: the square tile as it will look, in the middle. With Color and pattern,
-            // the pattern list scrolls in the space on its right (the designer's sketch, 2026-11-14).
+            // the pattern list scrolls in the space on its right (the designer's sketch).
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Spacer(Modifier.weight(1f))
                 val square = RoundedCornerShape(16.dp)

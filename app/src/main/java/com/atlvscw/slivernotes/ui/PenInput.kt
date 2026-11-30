@@ -53,7 +53,7 @@ class PenSetup(
      * The Pen is picked, the Pen panel is closed (the touch that closes it leaves no ink, item
      * 113.3), and the note can be changed. The Ballpoint (all four line styles), the Fountain,
      * Calligraphy and the Pencil (all four line styles) draw so far; the Paintbrush draws nothing
-     * until its own step (handoff item 105).
+     * until its own step.
      */
     val pen: Boolean,
     /**
@@ -86,7 +86,7 @@ class PenSetup(
 )
 
 /**
- * Pen input on the pages (handoff item 105, step 2). It sits around the page list and sees every
+ * Pen input on the pages. It sits around the page list and sees every
  * touch first:
  *
  * 1. With the Ballpoint, the Fountain, Calligraphy or the Pencil picked, the pen draws. While it
@@ -105,7 +105,7 @@ class PenSetup(
  *    counts as a half press; a pen held still takes its newest pressure, so a dot grows as it is
  *    pressed. With the switch off, and on the Ballpoint, no pressure is recorded.
  *
- * 7. The Pencil (items 18.4, 18.5, 19; handoff item 105, step 8): its opacity is the color's alpha
+ * 7. The Pencil (items 18.4, 18.5, 19): its opacity is the color's alpha
  *    byte. With "Pressure changes width" on it keeps pressure like the Fountain, on its solid and
  *    thin tapered styles only. The pen's tilt and lean are kept for each point on those two
  *    styles, always (no switch), eased from point to point as on the pen test page (0.7 of the
@@ -299,7 +299,7 @@ fun Modifier.penInput(
             }
         }
         val sliderWidth = asSaved(if (brush) BrushInk.widthPt(penLevel, ptPerDp) else Pens.widthDp(penId, penLevel) * ptPerDp)
-        // The Highlighter tool's "Adjust thickness to text" (item 15; the designer, handoff 423),
+        // The Highlighter tool's "Adjust thickness to text" (item 15; the designer),
         // both tips: a stroke started on a typed line is as thick as that line's letters (the
         // tallest letter's top to the lowest one's bottom, as tape measures it). It still draws
         // freely in any direction. Off typed text, the slider's width. Set at pen down only.

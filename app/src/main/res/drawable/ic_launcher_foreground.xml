@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- App icon foreground (the designer, a designer override): the notepad from the design repo's
+<!-- App icon foreground (the designer, a designer override): the notepad from the design's
      app_icon folder, with "Sliver" drawn from the free Ephesis font (SIL Open Font License) as
      shapes, never a font. Every letter sits as close to the first gray line as the S; two lines,
      the third removed. Page scaled 0.78 on the 108 x 108 canvas; background is ic_launcher_background. -->

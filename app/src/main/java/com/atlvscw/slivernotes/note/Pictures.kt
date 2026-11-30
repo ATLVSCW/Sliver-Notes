@@ -134,7 +134,7 @@ object Pictures {
     /**
      * Reads a picture the user picked and makes it ready for a note (off the main thread). The
      * file goes in exactly as it is, whatever its size or kind, EXIF and all; it is only shown
-     * smaller (the designer, issue #41, which replaces Appendix B section 10 rule 3.2). Null if
+     * smaller (the designer, which replaces Appendix B section 10 rule 3.2). Null if
      * it is not a picture Android can open.
      */
     suspend fun prepare(context: Context, uri: Uri): PreparedPicture? = withContext(Dispatchers.IO) {
@@ -191,7 +191,7 @@ object Pictures {
     }
 
     /**
-     * Where a new picture goes (the designer, issue #41): in the exact middle of its page, about
+     * Where a new picture goes (the designer): in the exact middle of its page, about
      * a third of the page's size (it fits a box with the page's shape and a third of its area),
      * never bigger than its own size. Only how it is shown; the file is never changed.
      */

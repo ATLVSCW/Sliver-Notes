@@ -425,8 +425,8 @@ class NoteSession private constructor(
     }
 
     /**
-     * The note's page setup for typed text (the Margins box; the designer, design repo issue
-     * #51). The pages are drawn again when it changes.
+     * The note's page setup for typed text (the Margins box; the designer).
+     * The pages are drawn again when it changes.
      */
     var pageSetup: PageSetup by mutableStateOf(PageSetup.DEFAULT)
         private set
@@ -579,8 +579,8 @@ class NoteSession private constructor(
 
     /** One PDF page's image, [widthPx] wide, for the screen. Null while it cannot be drawn. */
     /**
-     * The sharp picture of the part of a PDF page on the screen while zoomed in (handoff item
-     * 151); see [PdfPages.sharpen]. Returns true when a new picture was made.
+     * The sharp picture of the part of a PDF page on the screen while zoomed in;
+     * see [PdfPages.sharpen]. Returns true when a new picture was made.
      */
     suspend fun pdfSharpen(look: PageLook, widthPx: Int, zoomWidth: Float, need: IntArray, grow: Int): Boolean {
         val sha = look.pdf ?: return false
@@ -813,7 +813,7 @@ class NoteSession private constructor(
 
     /**
      * Adds [count] blank pages right after the page [afterId], in the note's own page size,
-     * template and colors (the designer, issue #41: one new page per picture). Saved at once.
+     * template and colors (the designer: one new page per picture). Saved at once.
      * Returns the new pages' IDs, in order.
      */
     suspend fun addBlankPagesAfter(afterId: String?, count: Int): List<String> = withContext(NoteIO.dispatcher) {
@@ -1211,7 +1211,7 @@ class NoteSession private constructor(
                 zw.addDeflated(pageName, changed)
                 val hash = NoteFormat.sha256(changed)
                 page.put("hash", hash)
-                // The drawing engine is taken out (handoff item 103), so a thumbnail cannot show
+                // The drawing engine is taken out, so a thumbnail cannot show
                 // ink. A changed page that has ink gets no thumbnail at all, never one without
                 // its ink marked as up to date; the new engine makes it again.
                 val hasInk = runCatching {
