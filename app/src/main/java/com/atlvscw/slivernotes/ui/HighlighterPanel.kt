@@ -74,7 +74,7 @@ private val HlViolet = Color(0xFF7F00FF)
  * flat ends; Marker, round ends), Size, Opacity (1 to 100%: the Highlighter starts at 45%, the
  * Marker at 100%), the tool's own Straighten lines switch, then the quick color bar with the
  * eyedropper and the color wheel. Each tip keeps its own size, opacity and color. It hangs from
- * the toolbar like the pen panel. The mug and the star (item 9; the designer, handoff 423) work
+ * the toolbar like the pen panel. The mug and the star (item 9; the designer) work
  * as in the Pen panel, with the Highlighter's own favorites list; "Adjust thickness to text" sits
  * under Straighten lines, for both tips.
  */
@@ -98,7 +98,7 @@ fun HighlighterPanel(
     val context = LocalContext.current
     remember { FavoriteHighlighters.load(context) }
     // The favorites view takes the place of the rows under the top row, at their height, so the
-    // panel never changes size (as in the Pen panel, issue #39).
+    // panel never changes size (as in the Pen panel).
     var favoritesView by remember { mutableStateOf(false) }
     var rowsHeight by remember { mutableIntStateOf(0) }
     BackHandler { onClose() }
@@ -232,7 +232,7 @@ fun HighlighterPanel(
             straighten = it
             settings.highlighterStraighten = it
         }
-        // Both tips (handoff 423): a stroke started on a typed line is as thick as its letters.
+        // Both tips: a stroke started on a typed line is as thick as its letters.
         PenToggleRow("Adjust thickness to text", adjust) {
             adjust = it
             settings.highlighterAdjust = it
@@ -255,7 +255,7 @@ fun HighlighterPanel(
 }
 
 /**
- * The Highlighter's favorites view (handoff 423): its saved tips in rows of five, each the tip's
+ * The Highlighter's favorites view: its saved tips in rows of five, each the tip's
  * icon in its color with its size under it. The one matching the current settings sits in the
  * gray box. A tap picks it; a long-press asks "Remove from favorites?" (Yes left, No right) under
  * them, and a touch anywhere else in the view cancels the question. A copy of the Pen panel's.

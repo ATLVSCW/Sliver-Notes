@@ -237,7 +237,7 @@ fun CustomizeToolbarScreen(
                     }
                 }
 
-                // Favorite pens (item 9; issue #39), each with an X that removes it.
+                // Favorite pens (item 9), each with an X that removes it.
                 val favorites = FavoritePens.list
                 if (favorites.isNotEmpty()) {
                     Text(
@@ -288,7 +288,7 @@ fun CustomizeToolbarScreen(
                     }
                 }
 
-                // The Highlighter's own favorites (handoff 423), each with an X that removes it.
+                // The Highlighter's own favorites, each with an X that removes it.
                 val hlFavorites = FavoriteHighlighters.list
                 if (hlFavorites.isNotEmpty()) {
                     Text(
@@ -361,7 +361,7 @@ private fun favoriteName(f: FavoritePen): String {
     return "$pen, $color, $size"
 }
 
-/** "Highlighter, yellow, 30, 45%": the tip, its color, size and opacity (handoff 423). */
+/** "Highlighter, yellow, 30, 45%": the tip, its color, size and opacity. */
 private fun highlighterName(f: FavoriteHighlighter): String {
     val tip = if (f.tip == Pens.MARKER) "Marker" else "Highlighter"
     val color = when (f.color and 0xFFFFFF) {

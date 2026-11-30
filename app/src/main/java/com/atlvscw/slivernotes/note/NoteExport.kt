@@ -130,7 +130,7 @@ object NoteExport {
     }
 
     /**
-     * Bake (the designer, handoff item 249): the page [info] with only [page]'s items on it,
+     * Bake (the designer): the page [info] with only [page]'s items on it,
      * as a one-page PDF holding one picture of it, exactly as Save as PDF draws a page that has
      * something on it (300 dots to the inch; JPEG when it holds photos or PDF content, every
      * pixel kept otherwise). Written whole into [target] or not at all. False when it could not
@@ -281,13 +281,13 @@ object NoteExport {
                 photo = true
             }
         }
-        // The page header, as on the page (issue #51 point 11), on pages with nothing else too.
+        // The page header, as on the page, on pages with nothing else too.
         val number = session.pages.indexOfFirst { it.id == info.id } + 1
         if (number > 0 && session.pageSetup.header) {
             TypedText.drawHeader(canvas, scale, TypedText.On(look.width, look.height, session.pageSetup), number, session.typingLook())
         }
         if (page != null) {
-            // Pictures sit under the ink (issue #40), each read just for this page, as sharp as
+            // Pictures sit under the ink, each read just for this page, as sharp as
             // it is shown and no sharper than its file (item 61).
             for ((_, pic) in Pictures.of(page.itemsList)) {
                 val fullW = pic.w / pic.cropW

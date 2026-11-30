@@ -14,7 +14,7 @@ import kotlin.math.roundToInt
 
 /**
  * The eraser's work on a page's strokes (master items 22 to 25; Appendix B section 9, Drawing rule
- * 6; handoff item 105, step 3). It works on the saved points, on the main thread, and only on the
+ * 6). It works on the saved points, on the main thread, and only on the
  * strokes near the eraser's path; the shapes and the page picture are repaired afterwards on the
  * ink thread ([InkPages.erased]).
  *
@@ -29,7 +29,7 @@ import kotlin.math.roundToInt
  *    piece keeps each point's pressure, and a piece tapers at its cut ends like any Fountain
  *    stroke (the designer, master item 18.0).
  *
- * 5. The Ballpoint's thin tapered style (item 18.0, issue #31): cut bluntly. A piece keeps each
+ * 5. The Ballpoint's thin tapered style (item 18.0): cut bluntly. A piece keeps each
  *    point's share of the tapered width in its pressure numbers and never tapers again.
  * 6. The Ballpoint's dashed and dotted styles: touched anywhere along the line, also in a gap. The
  *    dashes that are left stay where they were: a piece starts where the next dash or dot began
@@ -110,7 +110,7 @@ object InkErase {
      * the pieces of a cut stroke take its place in the layer order. Null when nothing was touched.
      * [step] is how far apart the filled in points are, half a dp in points.
      *
-     * The area eraser on a Pencil or Smooth Paintbrush stroke (handoff item 445): the stroke stays
+     * The area eraser on a Pencil or Smooth Paintbrush stroke: the stroke stays
      * in [entries] as it is and only remembers the pass; [finish] writes it out, once, when the
      * touch ends. A pass that did only that has nothing in [Pass.removed] and [Pass.added].
      */
@@ -360,7 +360,7 @@ object InkErase {
                 }
             } else if (mode == Eraser.AREA) {
                 // A thin tapered Ballpoint piece keeps each point's share of the tapered width, so
-                // its cut ends stay blunt (issue #31).
+                // its cut ends stay blunt.
                 val shares = if (thin && halves != null) {
                     val full = s.width * BallpointLine.TAPER_WIDTH / 2f
                     FloatArray(xs.size) { k ->
@@ -419,7 +419,7 @@ object InkErase {
     }
 
     /**
-     * The end of a touch of the area eraser (handoff item 445): every Pencil and Smooth Paintbrush
+     * The end of a touch of the area eraser: every Pencil and Smooth Paintbrush
      * stroke that took passes in is written out now, once, with all of them, and takes its old
      * self's place in [entries]. What comes out is the very stroke that writing it out again at
      * every pass gave. Returned a few strokes at a time, each as a pass ([Pass.removed] the old

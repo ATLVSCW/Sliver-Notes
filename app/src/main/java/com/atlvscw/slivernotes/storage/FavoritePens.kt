@@ -96,7 +96,7 @@ data class FavoritePen(
 }
 
 /**
- * The favorite pens (item 9; the designer, a designer override, issue #39): up to 10, oldest
+ * The favorite pens (item 9; the designer, a designer override): up to 10, oldest
  * first. Saved with the star in the Pen panel, picked from its favorites view, removed with the
  * star or in Customize toolbar.
  *

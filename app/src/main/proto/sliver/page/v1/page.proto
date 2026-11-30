@@ -1,4 +1,4 @@
-// Sliver Notes page format, copied from the design repo: ATLVSCW/sliver,
+// Sliver Notes page format, copied from the design:
 // Officials-Designer_Updates/SLIVER_NOTES_MASTER.md, Appendix B section 5 (rev 18).
 // The master is the source of truth. Change this file only when the master changes,
 // and never reuse a field number (Appendix B section 10).
@@ -53,7 +53,7 @@ message Stroke {
   float tilt_level = 16;         // Pencil only: the Tilt slider's amount, 0 (upright) to 1 (full shading), when the stroke was drawn with the slider (the designer; no tilt, lean or tilt_start then)
   UnderMap under = 17;           // Pencil only: the pencil that was already on the page under this stroke when it was drawn (the designer)
   uint32 taper = 18;             // Paintbrush Smooth only: the Taper slider's step, 1 (longest point) to 5 (even, round ends), when the stroke was drawn (the designer)
-  repeated ErasePath erased = 15; // Pencil and Paintbrush only: where the area eraser went over this stroke (the designer; design repo issue for the master)
+  repeated ErasePath erased = 15; // Pencil and Paintbrush only: where the area eraser went over this stroke (the designer)
   BrushMix mix = 19;             // Paintbrush Smooth only, drawn with Paint mixing on: the colors the brush picked up along the stroke (the designer). Absent when it picked up none
 }
 
@@ -100,7 +100,7 @@ enum LineStyle {
 message TextBlock {
   Rect frame = 1;                // where the user tapped, width to the right margin
   repeated Paragraph paragraphs = 2;
-  bool flows = 3;                // its words go on from the typed text of the page before (handoff item 269)
+  bool flows = 3;                // its words go on from the typed text of the page before
   bool mid = 4;                  // with flows: its first paragraph is the rest of that page's last one
 }
 
@@ -112,7 +112,7 @@ message Paragraph {
   uint32 indent = 3;             // indent level, 0 = none
   ListKind list = 4;
   bool checked = 5;              // only for CHECKBOX
-  bool hanging = 6;              // Hanging indent (design repo issue #51): wrapped lines start one Tab in
+  bool hanging = 6;              // Hanging indent: wrapped lines start one Tab in
 }
 
 message Run {

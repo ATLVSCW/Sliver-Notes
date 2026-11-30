@@ -122,7 +122,7 @@ object NoteIcons {
     }
 
     /**
-     * The Highlighter's outline (the designer, built 2026-11-25): the same shape as [Highlighter],
+     * The Highlighter's outline (the designer): the same shape as [Highlighter],
      * stroked only, drawn under it as [PenOutline] is under the Pen, so the icon shows on the dark
      * toolbar whatever the Highlighter's color.
      */
@@ -276,7 +276,7 @@ object NoteIcons {
         moveTo(12.4f, 14.4f); lineToRelative(0.5f, 1.3f); arcToRelative(1.06f, 1.06f, 0f, false, false, 2f, -0.7f); lineToRelative(-0.5f, -1.3f)
     }
 
-    /** The calculator button (handoff item 362): Material Design Icons "calculator" (Apache License 2.0). */
+    /** The calculator button: Material Design Icons "calculator" (Apache License 2.0). */
     val Calculator = pathIcon(
         "calculator",
         "M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2m0 2v4h10V4H7m0 6v2h2v-2H7m4 0v2h2v-2h-2" +

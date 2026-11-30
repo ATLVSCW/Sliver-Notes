@@ -10,11 +10,11 @@ import com.atlvscw.slivernotes.proto.TextBlock
 import org.json.JSONArray
 
 /*
- * The Readme note (the designer; handoff items 371 to 374, rule 22). The drawer's Readme row asks
+ * The Readme note (the designer). The drawer's Readme row asks
  * "Put a Readme note about Sliver on your home screen?"; Yes makes a new note from this. Every Yes
  * makes a new one ("Readme", then "Readme (1)" and so on); a Readme already made is never changed.
  *
- * The words are in assets/readme_note.txt, the one copy kept matching the app (rule 22): "# " is
+ * The words are in assets/readme_note.txt, the one copy kept matching the app: "# " is
  * the big title, "## " a heading, a line in ** a bold line, "N. **Label:** rest" a numbered line.
  * Everything above the "## Start" line is a note for the coding chats and left out.
  *
@@ -43,7 +43,7 @@ object ReadmeNote {
     fun bytes(context: Context, writer: String): ByteArray {
         val text = context.assets.open("readme_note.txt").use { it.readBytes().toString(Charsets.UTF_8) }
         // One text, cut into pages where each page is full, the way typing runs on to the next
-        // page (handoff item 269): every page after the first goes on from the one before.
+        // page: every page after the first goes on from the one before.
         val all = TextBlock.newBuilder().addAllParagraphs(paragraphsOf(text)).setFrame(Rect.newBuilder()).build()
         val on = TypedText.On(NoteFormat.LETTER_WIDTH.toFloat(), NoteFormat.LETTER_HEIGHT.toFloat(), SETUP)
         var rest = TypedText.rich(all)

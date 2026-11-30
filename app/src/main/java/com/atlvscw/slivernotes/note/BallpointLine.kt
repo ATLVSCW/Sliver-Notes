@@ -24,7 +24,7 @@ import kotlin.math.sqrt
  */
 object BallpointLine {
     // Brought back as it was in the engine taken out in Build 82 (commit cb94fde); only the two
-    // eraser helpers at the end now work on plain points (handoff item 105, step 6).
+    // eraser helpers at the end now work on plain points.
     const val SOLID = 0
     const val TAPERED = 1
     const val DASHED = 2

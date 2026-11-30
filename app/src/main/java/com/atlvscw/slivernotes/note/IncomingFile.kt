@@ -8,7 +8,7 @@ import java.util.Locale
 
 /**
  * A file handed over from a file manager's Open with list (Appendix B section 2 rules 1.1 to
- * 1.3, issues #10 and #11). A .sliver note opens as before ([IncomingNote]). A PDF or a picture
+ * 1.3). A .sliver note opens as before ([IncomingNote]). A PDF or a picture
  * becomes a new note exactly as the open file button makes one ([PdfNotes], [PictureNotes]), but
  * always as a loose note on home, "Name (1)" if the name is taken; the original is only read.
  * Text files (.txt, .md) wait until typing is built (rule 1.3: a type is offered only once the app

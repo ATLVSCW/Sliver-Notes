@@ -18,7 +18,7 @@ import java.security.MessageDigest
 import java.util.Locale
 
 /**
- * A .sliver file tapped in a file manager (Appendix B section 2 rule 1, issue #10).
+ * A .sliver file tapped in a file manager (Appendix B section 2 rule 1).
  *
  * 1. A note already in the Sliver Notes folder opens itself, with no copy. Android often does not
  *    say which folder a tapped file is in, so a note in the folder with the same contents (and so

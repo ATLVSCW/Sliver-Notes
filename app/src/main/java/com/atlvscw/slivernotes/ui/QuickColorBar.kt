@@ -91,7 +91,7 @@ fun Modifier.quickColorAskGuard(ask: QuickColorAsk): Modifier = this
     }
 
 /**
- * The quick color bar (item 8.5; the designer, a designer override, issue #38).
+ * The quick color bar (item 8.5; the designer, a designer override).
  *
  * Two rows take turns in one place, switched only by the two small outlined rectangles under it,
  * "Recent" and "Favorites" (no symbols, no swipe). The picked rectangle is filled with the same

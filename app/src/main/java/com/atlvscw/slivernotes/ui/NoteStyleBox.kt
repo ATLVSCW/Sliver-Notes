@@ -112,7 +112,7 @@ fun NoteStyleBox(
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     // The templates the designer added (item 42; the designer), and the one long-pressed for Rename and Delete.
     var custom by remember { mutableStateOf(Templates.list(context)) }
-    // Matched with the Sliver Templates folder when the box opens (handoff item 407).
+    // Matched with the Sliver Templates folder when the box opens.
     androidx.compose.runtime.LaunchedEffect(Unit) { if (Templates.sync(context)) custom = Templates.list(context) }
     var editing by remember { mutableStateOf<Templates.Template?>(null) }
     var editName by remember { mutableStateOf("") }
@@ -625,7 +625,7 @@ private fun NsDot(color: Int, now: Int, onPick: (Int) -> Unit) {
 }
 
 /**
- * A tile for one of the ten templates of 2026-11-21 (note/ExtraTemplates.kt): the real page drawing,
+ * A tile for one of the ten added templates (note/ExtraTemplates.kt): the real page drawing,
  * shrunk to the tile, with the tiles' line color. Used by this box and the new notes pop-up. Returns
  * false for any other template, which keeps its own tile drawing.
  */

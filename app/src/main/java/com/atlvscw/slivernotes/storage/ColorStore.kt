@@ -9,7 +9,7 @@ import org.json.JSONObject
 import java.util.concurrent.Executors
 
 /**
- * The quick color bar's colors (item 8.5; the designer, a designer override, issue #38).
+ * The quick color bar's colors (item 8.5; the designer, a designer override).
  *
  * Two sets, each with its own Recent row and Favorites row:
  * 1. [PEN]: every pen, the highlighter, tape, sticky notes, the lasso's Change style, folder

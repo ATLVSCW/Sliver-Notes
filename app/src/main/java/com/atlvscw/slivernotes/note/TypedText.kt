@@ -161,7 +161,7 @@ object TypedText {
 
     /**
      * The page a block is on, for laying it out: the page's size in points and the note's page
-     * setup (the designer, design repo issue #51: the margins, how far Tab goes, the line
+     * setup (the designer: the margins, how far Tab goes, the line
      * spacing).
      */
     class On(val pageW: Float, val pageH: Float, val setup: PageSetup = PageSetup.DEFAULT)
@@ -222,8 +222,8 @@ object TypedText {
     )
 
     /**
-     * A block's words with every letter's own look, the way the typing box works on them
-     * (handoff item 267). [text] has one line for each paragraph. [looks] has one look for each
+     * A block's words with every letter's own look, the way the typing box works on them.
+     * [text] has one line for each paragraph. [looks] has one look for each
      * character of [text], the line breaks too, and one more at the end: the look of the place
      * after the last letter, which an empty last line is as tall as. [paras] has each
      * paragraph's own settings (its runs taken out), one for each line of [text].
@@ -557,7 +557,7 @@ object TypedText {
     }
 
     /**
-     * Hanging indent on one paragraph (design repo issue #51): its first line starts at the left
+     * Hanging indent on one paragraph: its first line starts at the left
      * margin and its wrapped lines start [rest] pixels in. The typing box lays the paragraph out
      * again when this is put on or taken off.
      */
@@ -915,7 +915,7 @@ object TypedText {
 
     /**
      * The block laid out [widthPt] points wide, at [K] pixels to the point. Every run has its
-     * own look (handoff item 267); an empty last line is as tall as the look at the end.
+     * own look; an empty last line is as tall as the look at the end.
      */
     private fun layout(block: TextBlock, widthPt: Float, setup: PageSetup): StaticLayout =
         layout(rich(block), widthPt, setup, block.flows && block.mid)
@@ -1267,7 +1267,7 @@ object TypedText {
         return Item.newBuilder().setId(id).setText(block).build()
     }
 
-    // ---- Text running on to the next page (handoff item 269) ----
+    // ---- Text running on to the next page ----
 
     /** The page's typed text that follows the margins: the one block typing goes into. Null when it has none. */
     fun marginBlock(items: List<Item>, on: On): Item? =
@@ -1511,7 +1511,7 @@ object TypedText {
         return layout.height / K + line <= room(on)
     }
 
-    // ---- The page header (design repo issue #51 point 11) ----
+    // ---- The page header ----
 
     /** The header's words on page [number] (1 is the first page), or null when that page shows none. */
     fun headerText(setup: PageSetup, number: Int): String? {

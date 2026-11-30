@@ -139,7 +139,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * An open note: the top bar, the toolbar and the pages (items 1, 4, 74 to 78; sheets 06, 06a, 07).
- * The drawing engine is being rebuilt one piece at a time (handoff item 105): the Ballpoint (all
+ * The drawing engine is being rebuilt one piece at a time: the Ballpoint (all
  * four line styles), the Fountain and Calligraphy show, write, can be erased and has Undo and Redo; strokes of the other pens stay in
  * the note's file and are not shown until their steps. The Pen and Eraser panels save their
  * picks. Insert, Page panel, More, Customize toolbar and the other tool panels are in place but
@@ -166,10 +166,10 @@ fun NoteScreen(
     val pictureEdit = remember(session) { session?.let { PictureEdit(it) } }
     // The lasso (items 28 to 39).
     val lassoEdit = remember(session) { session?.let { LassoEdit(it) } }
-    // Typing on the page (item 69; handoff item 254).
+    // Typing on the page (item 69).
     val typeEdit = remember(session) { session?.let { TypeEdit(it) } }
-    // The formatting bar (item 70) and the box open under it: Margins (the designer, design
-    // repo issue #51), Font, Size or Text color; one at a time.
+    // The formatting bar (item 70) and the box open under it: Margins (the designer),
+    // Font, Size or Text color; one at a time.
     var formatBar by remember { mutableStateOf(false) }
     var barBox by remember { mutableStateOf<FormatButton?>(null) }
     // The color wheel for the text color (item 70).
@@ -197,13 +197,13 @@ fun NoteScreen(
     // The Laser pointer (item 79): its marks (never saved) and its panel.
     val laser = remember(session) { LaserEdit() }
     var laserPanel by remember { mutableStateOf(false) }
-    // The calculator (handoff item 362): open or not, and where its button is.
+    // The calculator: open or not, and where its button is.
     var calcOpen by remember { mutableStateOf(false) }
     var calcUnder by remember { mutableStateOf(Rect.Zero) }
-    // Stickers (handoff item 406; the designer): the panel open or not, and where its button is.
+    // Stickers (the designer): the panel open or not, and where its button is.
     var stickerPanel by remember { mutableStateOf(false) }
     var stickerUnder by remember { mutableStateOf(Rect.Zero) }
-    // A sticker held by a long-press in the panel, carried over everything (handoff item 408).
+    // A sticker held by a long-press in the panel, carried over everything.
     val stickerDrag = remember { StickerDrag() }
     var laserUnder by remember { mutableStateOf(Rect.Zero) }
     var wcUnder by remember { mutableStateOf(Rect.Zero) }
@@ -273,7 +273,7 @@ fun NoteScreen(
         // The favorite pens too (item 9), one small file each in the same folder.
         val pens = withContext(Dispatchers.IO) { FavoritePens.readFromFolder(context) }
         if (pens != null) FavoritePens.applyFromFolder(context, pens)
-        // And the Highlighter's own favorites (handoff 423).
+        // And the Highlighter's own favorites.
         val hls = withContext(Dispatchers.IO) { com.atlvscw.slivernotes.storage.FavoriteHighlighters.readFromFolder(context) }
         if (hls != null) com.atlvscw.slivernotes.storage.FavoriteHighlighters.applyFromFolder(context, hls)
     }
@@ -284,7 +284,7 @@ fun NoteScreen(
     // The page panel (item 88), and the page held in it while it is dragged (88.4).
     var pagePanel by rememberSaveable { mutableStateOf(false) }
     val pageDrag = remember { PageDrag() }
-    // Bake (handoff item 249): the pages the page panel's question is asking about, and the page
+    // Bake: the pages the page panel's question is asking about, and the page
     // being baked now out of how many.
     var bakePageIds by remember { mutableStateOf<List<String>?>(null) }
     var bakeWorking by remember { mutableStateOf<Pair<Int, Int>?>(null) }
@@ -302,7 +302,7 @@ fun NoteScreen(
     var jumpTo by remember { mutableStateOf<String?>(null) }
     // True when [jumpTo] came from a tap in the page panel: the page goes to the middle of the screen.
     var jumpCenter by remember { mutableStateOf(false) }
-    // The page typing went on to (handoff item 274): shown only when it is not on the screen.
+    // The page typing went on to: shown only when it is not on the screen.
     var followTo by remember { mutableStateOf<String?>(null) }
 
     /** Toolbar taps. In read mode every tool says "Read mode is on" instead, except Page lock. */
@@ -327,7 +327,7 @@ fun NoteScreen(
     // The same, for the page header, which is drawn in the note's typing style.
     session?.typingDefaults = com.atlvscw.slivernotes.note.TypingPick(settings.typingFont, settings.typingSize, settings.typingColor)
     typeEdit?.appFont = { id -> com.atlvscw.slivernotes.storage.FontStore(context).find(id)?.file }
-    // Words that run over the bottom margin go on to the next page (handoff item 269): a page
+    // Words that run over the bottom margin go on to the next page: a page
     // added for them is shown, and the view goes to the page the cursor went on to.
     typeEdit?.onPageAdded = { pagesVersion++ }
     typeEdit?.onFollow = { id -> followTo = id }
@@ -646,7 +646,7 @@ fun NoteScreen(
     }
 
     /**
-     * Pictures brought in (item 2; the designer, design repo issue #41). Each file goes in as it
+     * Pictures brought in (item 2; the designer). Each file goes in as it
      * is and is added to the note's assets once. One picture lands in the exact middle of the page
      * in view, about a third of the page's size, and is selected. Several each get their own new
      * page, added right below the page in view, in the order they were picked, each picture in
@@ -689,7 +689,7 @@ fun NoteScreen(
     }
 
     /**
-     * Image in the + menu opens Android's app chooser (the designer, issue #41): the gallery
+     * Image in the + menu opens Android's app chooser (the designer): the gallery
      * apps (Aves Libre, the tablet's gallery), with Android's "Just once / Always" question, and
      * several pictures can be picked. They come back in the order the app
      * gives them, which is the order picked in the apps that keep it.
@@ -708,7 +708,7 @@ fun NoteScreen(
     }
 
     /**
-     * Stickers (handoff item 406; the designer). "Add sticker" brings pictures into the app's
+     * Stickers (the designer). "Add sticker" brings pictures into the app's
      * sticker collection (storage/StickerStore.kt); they are not put on the page.
      */
     val pickStickers = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -729,7 +729,7 @@ fun NoteScreen(
     }
 
     /**
-     * Stickers go on a page as ordinary pictures, the last one selected (handoff items 406, 408),
+     * Stickers go on a page as ordinary pictures, the last one selected,
      * each about a fifth of the page's width (never bigger than its own size), so they can be
      * moved, resized, turned, locked and deleted like any picture. Each file goes into the note's
      * own assets once, exactly as it is. With [drop] (a spot on the screen, window pixels, where
@@ -950,9 +950,9 @@ fun NoteScreen(
             onBookmark = { under ->
                 bookmarkMenu = under
             },
-            // The calculator (handoff item 362): a tap opens it, again closes it; in read mode too,
+            // The calculator: a tap opens it, again closes it; in read mode too,
             // since it changes nothing in the note.
-            // Stickers (handoff item 406): a tap opens the panel, again closes it. Not in read mode.
+            // Stickers: a tap opens the panel, again closes it. Not in read mode.
             stickersOpen = stickerPanel,
             onStickers = { under ->
                 val was = stickerPanel
@@ -1093,7 +1093,7 @@ fun NoteScreen(
         )
         }
         // Selecting words opens the formatting bar if it is closed, never the clipboard menu
-        // (the designer; handoff 278.5).
+        // (the designer).
         val wordsSelected = typeEdit?.active?.let { it.selStart != it.selEnd } == true
         LaunchedEffect(wordsSelected) {
             if (wordsSelected && tool == NoteTool.Keyboard) formatBar = true
@@ -1229,7 +1229,7 @@ fun NoteScreen(
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                             if (!penPanel && !lassoPanel && !wcPanel && !hlPanel && !tapePanel && !laserPanel && !stickerPanel) return@awaitEachGesture
-                            // The sticker panel too (handoff item 406).
+                            // The sticker panel too.
                             stickerPanel = false
                             penPanel = false
                             lassoPanel = false
@@ -1276,20 +1276,20 @@ fun NoteScreen(
                     zoom.fit()
                 }
                 val pillScope = rememberCoroutineScope()
-                // While Paste waits for its tap (issue #42), no tool draws or erases: the tap is the paste.
+                // While Paste waits for its tap, no tool draws or erases: the tap is the paste.
                 val pasting = pictureEdit?.pasteArmed == true
                 androidx.compose.runtime.key(s.horizontal) { Pages(
                     s,
                     locked = pageLock,
                     setup = PenSetup(
-                        // The Ballpoint, the Fountain and Calligraphy draw (handoff item 105, steps 2, 5, 6 and 7), not while the Pen
+                        // The Ballpoint, the Fountain and Calligraphy draw, not while the Pen
                         // panel is open: the touch that closes it leaves no ink (item 113.3).
                         pen = tool == NoteTool.Pen && !readMode && !s.readOnly && !penPanel && !pasting,
                         // With the Pen or the Eraser picked, the pen on the page never scrolls;
                         // when it does not draw (the Eraser, a pen not built yet) it does nothing
                         // (the designer). With no tool, another tool, read mode or a read-only
                         // note, the pen scrolls as before.
-                        // The eraser (handoff item 105, step 3), not while the Eraser panel is
+                        // The eraser, not while the Eraser panel is
                         // open: the touch that closes it erases nothing (item 113.3).
                         eraser = tool == NoteTool.Eraser && !readMode && !s.readOnly && !eraserPanel && !pasting,
                         // Nor does the side button erase with the touch that closes a panel, or
@@ -1334,7 +1334,7 @@ fun NoteScreen(
                     // in the note, so it works in a read-only note too.
                     laser = laser,
                     laserOn = tool == NoteTool.Laser && !readMode && !laserPanel && !pasting,
-                    // The Paste bubble's long-press (issue #42): a finger with Finger drawing off,
+                    // The Paste bubble's long-press: a finger with Finger drawing off,
                     // or the pen with the keyboard tool; not in read mode. The finger works with
                     // any tool, the Lasso too (the designer).
                     pasteHold = { type ->
@@ -1345,7 +1345,7 @@ fun NoteScreen(
                         }
                     },
                 ) }
-                // The box under the formatting bar, right under it (issue #51; item 70).
+                // The box under the formatting bar, right under it (item 70).
                 val openBox = barBox
                 if (formatBar && openBox != null && tool == NoteTool.Keyboard && !readMode && !s.readOnly) {
                     val boxPlace = Modifier.align(Alignment.TopStart).zIndex(2f)
@@ -1897,7 +1897,7 @@ fun NoteScreen(
                 insertMenu = false
                 // ACTION_PICK goes to the gallery apps themselves, with Android's "Just once /
                 // Always" question; ACTION_GET_CONTENT opened Android's own photo picker on the designer's
-                // tablet (the designer, issue #41).
+                // tablet (the designer).
                 pickImages.launch(
                     android.content.Intent(android.content.Intent.ACTION_PICK)
                         .setDataAndType(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "image/*")
@@ -1942,7 +1942,7 @@ fun NoteScreen(
                         jumpTo = ids.first()
                     }
                 } else {
-                    // Paste (issue #42): "Tap where it goes", then the next tap on a page places it.
+                    // Paste: "Tap where it goes", then the next tap on a page places it.
                     pictureEdit?.armPaste(context)
                 }
             },
@@ -2208,7 +2208,7 @@ fun NoteScreen(
         }
     }
     /**
-     * Bakes [ids] (handoff item 249): each whole page when [only] is null, else just the strokes
+     * Bakes [ids]: each whole page when [only] is null, else just the strokes
      * in [only] on the one page. All of it is one Undo step.
      */
     fun bakePages(s: NoteSession, ids: List<String>, only: Set<Long>?) {
@@ -2235,7 +2235,7 @@ fun NoteScreen(
             pagesVersion++
         }
     }
-    // The lasso's Bake ink (handoff item 249): the question was asked in the lasso's own menu.
+    // The lasso's Bake ink: the question was asked in the lasso's own menu.
     lassoEdit?.onBake = { pageId, strokeIds -> session?.let { bakePages(it, listOf(pageId), strokeIds) } }
     deletePageIds?.let { ids ->
         NoteAskBox(
@@ -2282,7 +2282,7 @@ fun NoteScreen(
                 // Share and Save as for the picked pages (items 60, 65): the box, then PDF file.
                 onShare = { formatBox = true to pageDrag.picked },
                 onSaveAs = { formatBox = false to pageDrag.picked },
-                // Bake (handoff item 249): a small question just above the bar.
+                // Bake: a small question just above the bar.
                 onBake = { bakePageIds = barSession.pages.map { it.id }.filter { it in pageDrag.picked } },
                 onDelete = {
                     deletePageSpot = BoxSpot.AboveBar
@@ -2304,7 +2304,7 @@ fun NoteScreen(
     }
     // The page held in the page panel follows the pen or finger over everything (item 88.4).
     session?.let { PageGhost(pageDrag, it, origin) }
-    // The sticker held in the sticker panel follows the pen or finger the same way (handoff item 408).
+    // The sticker held in the sticker panel follows the pen or finger the same way.
     StickerGhost(stickerDrag, origin)
     if (customize) {
         CustomizeToolbarScreen(
@@ -2619,7 +2619,7 @@ private fun Pages(
     }
     Box(modifier = Modifier.fillMaxSize()) {
     // The live stroke's layer: as big as the pages' area on the screen, outside the scaled area,
-    // so it is never stretched (handoff item 152). First, so it is under the pages for touches;
+    // so it is never stretched. First, so it is under the pages for touches;
     // its surface still shows above them.
     LiveInkLayer(live, Modifier.fillMaxSize())
     BoxWithConstraints(
@@ -2835,7 +2835,7 @@ private fun Pages(
             }
             onJumped()
         }
-        // A picture held at the top or bottom edge scrolls the pages (the designer, issue #41):
+        // A picture held at the top or bottom edge scrolls the pages (the designer):
         // about 6 dp a frame at first; held there past a moment, faster and faster, up to 7 times.
         LaunchedEffect(pictures, listState) {
             val edit = pictures ?: return@LaunchedEffect
@@ -2937,7 +2937,7 @@ private fun Pages(
         }
 
         // Zoomed in: once the zoom and the pages have come to rest, the part of each page on the
-        // screen is drawn again sharp, ink and PDF together (items 10, 113.11; handoff item 151).
+        // screen is drawn again sharp, ink and PDF together (items 10, 113.11).
         LaunchedEffect(session, placeKey, zoom) {
             snapshotFlow {
                 listOf(
@@ -3135,7 +3135,7 @@ private fun Pages(
                 )
                 // A finger tap off the lasso's selection ends it (item 39); it uses up nothing.
                 .lassoTapOff(lasso, listState, session)
-                // Writing on the pages (handoff item 105, step 2).
+                // Writing on the pages.
                 .penInput(
                     setup = latestSetup,
                     session = session,
@@ -3255,7 +3255,7 @@ private fun Pages(
                         PullZone(hintReady, pullHeight, hintTop, show = pull.touching || pull.settling || pull.adding)
                     }
                 }
-                // A picture carried over the pages (issue #41), above them all.
+                // A picture carried over the pages, above them all.
                 if (pictures != null) CarriedPicture(pictures)
                 // A dragged sticky note, over the pages (the designer).
                 if (pictures != null) CarriedSticky(pictures.stickies)
@@ -3333,14 +3333,14 @@ private fun PageView(
         LaunchedEffect(templateSha) { com.atlvscw.slivernotes.note.Pictures.load(session, templateSha) }
     }
     // The page's finished ink is one kept picture, made off the main thread and laid over the
-    // page and its PDF (master Appendix B section 9, Drawing rule 4; handoff item 105, step 1).
+    // page and its PDF (master Appendix B section 9, Drawing rule 4).
     // A new stroke changes the picture ([InkPages.version]); the page is drawn again then.
     // Keyed by the open note too, so a page is read in again if the note is opened afresh.
     val inkVersion = InkPages.version(session.inkKey, page.id)
     var inkPicture by remember(session.inkKey, page.id, widthPx) {
         mutableStateOf(InkPages.cached(session.inkKey, page.id, widthPx))
     }
-    // The page's Highlighter strokes as last seen here (handoff item 238): a page with only
+    // The page's Highlighter strokes as last seen here: a page with only
     // Highlighter strokes has no ink picture, so this is what draws it again once they are read.
     var glazeSeen by remember(session.inkKey, page.id) { mutableStateOf(InkPages.glaze(session.inkKey, page.id)) }
     LaunchedEffect(session.inkKey, page.id, widthPx, inkVersion) {
@@ -3391,7 +3391,7 @@ private fun PageView(
                 if (pdf != null) {
                     it.nativeCanvas.drawBitmap(pdf, null, android.graphics.RectF(0f, 0f, size.width, size.height), PdfPaint)
                     // Zoomed in: the part on the screen, drawn sharp, over the same part of the
-                    // 100% picture (handoff item 151).
+                    // 100% picture.
                     com.atlvscw.slivernotes.note.PdfPages.sharpVersion.intValue
                     val sharpPdf = look.pdf?.let { sha -> com.atlvscw.slivernotes.note.PdfPages.sharpCached(sha, look.pdfPage) }
                     if (sharpPdf != null && sharpPdf.baseWidthPx == widthPx) {
@@ -3412,14 +3412,14 @@ private fun PageView(
                 // Read here so a stroke added onto the same picture draws the page again.
                 InkPages.version(session.inkKey, page.id)
                 // Pictures sit on the page, under all ink and typing, over a PDF page's content
-                // (the designer, design repo issue #40). The selected one is drawn above
+                // (the designer). The selected one is drawn above
                 // everything instead, while it is selected.
                 com.atlvscw.slivernotes.note.Pictures.ready.intValue
                 InkPages.page(session.inkKey, page.id)?.let { held ->
                     val skip = pictures?.selected?.takeIf { s -> s.pageId == page.id }?.itemId
                     drawPagePictures(it.nativeCanvas, held.itemsList, scale, skip)
                 }
-                // Typed text (item 69; handoff item 254): over the page's pictures, under the
+                // Typed text (item 69): over the page's pictures, under the
                 // Highlighter and all ink, drawn from its items each time so it is sharp at any
                 // zoom. The block being typed into is drawn as typed now by [TypingField].
                 com.atlvscw.slivernotes.note.TypedFonts.loaded.intValue
@@ -3431,7 +3431,7 @@ private fun PageView(
                     val on = com.atlvscw.slivernotes.note.TypedText.On(look.width, look.height, session.pageSetup)
                     com.atlvscw.slivernotes.note.TypedText.draw(it.nativeCanvas, held.itemsList, scale, on, typed)
                 }
-                // The page header (issue #51 point 11): the name and this page's number, on
+                // The page header: the name and this page's number, on
                 // every page, in the note's typing style. Read here so a change draws it again.
                 val setup = session.pageSetup
                 if (setup.header) {
@@ -3441,12 +3441,12 @@ private fun PageView(
                         index + 1, session.typingLook(),
                     )
                 }
-                // The Highlighter (the designer, handoff item 238): over the page, its PDF and its
+                // The Highlighter (the designer): over the page, its PDF and its
                 // pictures, multiplied with them, and under all ink. Drawn from its shapes each
                 // time, so it is sharp at any zoom; the newest strokes, straight from where they
                 // are kept, so a stroke shows in the very drawing that switches the live layer off.
                 glazeSeen
-                // The eraser mask (handoff item 429): while the area eraser moves, its path is
+                // The eraser mask: while the area eraser moves, its path is
                 // wiped out of the Highlighter and the ink here, and no ink is drawn again.
                 val eraseMasks = EraseMasks.on(session.inkKey, page.id)
                 if (eraseMasks.isEmpty()) {
@@ -3463,7 +3463,7 @@ private fun PageView(
                 // picture gets a new, bigger one; the copy held here takes one more frame to catch
                 // up, and the live layer is switched off with this very drawing.
                 val ink = InkPages.cached(session.inkKey, page.id, widthPx) ?: inkPicture
-                // Zoomed in: the part of the ink on the screen, drawn sharp (handoff item 151).
+                // Zoomed in: the part of the ink on the screen, drawn sharp.
                 // It takes the place of that part of the 100% picture, which is drawn around it.
                 InkPages.sharpVersion(session.inkKey, page.id)
                 val sharpInk = InkPages.sharpCached(session.inkKey, page.id)?.takeIf { s -> s.baseWidthPx == widthPx }

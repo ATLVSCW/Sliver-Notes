@@ -10,7 +10,7 @@ import org.json.JSONObject
 data class TypingPick(val font: String = "", val size: Int = 0, val color: Int? = null)
 
 /**
- * A note's page setup for typed text (the designer, design repo issue #51; the Margins box):
+ * A note's page setup for typed text (the designer; the Margins box):
  * the four margins and how far Tab goes, in points, the line spacing (1.0 is the font's own),
  * and the page header. Saved in the note's manifest under "margins".
  */
@@ -23,7 +23,7 @@ data class PageSetup(
     val equal: Boolean = true,
     val tab: Float = INCH / 2f,
     val spacing: Float = 1f,
-    /** The name and page number at the top right of every page (issue #51 point 11). */
+    /** The name and page number at the top right of every page. */
     val header: Boolean = false,
     val headerName: String = "",
     val headerSkipFirst: Boolean = false,
@@ -48,7 +48,7 @@ data class PageSetup(
         val DEFAULT = PageSetup()
 
         /**
-         * What a new note starts with (the designer; handoff 258.8): the four
+         * What a new note starts with (the designer): the four
          * margins and the Equal margins switch from the drawer's box for new notes. Set by
          * storage/AppSettings when the app starts and when the box changes them.
          */

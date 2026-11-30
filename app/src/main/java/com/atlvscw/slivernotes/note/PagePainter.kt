@@ -16,7 +16,7 @@ object PagePainter {
     /**
      * Item 42, spacing reference: Medium (Lined) is 22.95u. u is taken from a Letter page
      * (612 pt / 360, item 1) so lines sit the same distance apart on every note, as item 42 says.
-     * The designer confirmed this for every page size (design repo issue #4, 2026-11-06).
+     * The designer confirmed this for every page size.
      */
     private const val LINED_U = 22.95f
     private const val U_POINTS = 612f / 360f
@@ -29,7 +29,7 @@ object PagePainter {
 
     /**
      * Draws [look] at [scale] pixels per point, from the canvas origin, with its template's
-     * pattern (Lined as before; the others since 2026-11-20). An unknown template draws blank.
+     * pattern (Lined as before; the others added later). An unknown template draws blank.
      */
     fun draw(canvas: Canvas, look: PageLook, scale: Float) {
         val w = look.width * scale
@@ -60,7 +60,7 @@ object PagePainter {
                     canvas.drawBitmap(bmp, null, android.graphics.RectF(0f, 0f, w, h), pdfPaint)
                 }
             } else if (look.pdf == null && ExtraTemplates.has(look.template)) {
-                // The ten templates of 2026-11-21, in their own code (ExtraTemplates.kt).
+                // The ten added templates, in their own code (ExtraTemplates.kt).
                 ExtraTemplates.draw(canvas, look.template, look.pageColor, look.lineColor, look.width, look.height, scale)
             } else if (look.pdf == null && look.template != "blank") {
                 drawTemplate(canvas, look.template, look.lineColor, w, h, scale)
@@ -137,7 +137,7 @@ object PagePainter {
 
     /**
      * A page thumbnail for cache/thumbs/ (Appendix B section 3), as WebP. It has no ink: the
-     * drawing engine is taken out (handoff item 103), and the new engine draws the ink on it again.
+     * drawing engine is taken out, and the new engine draws the ink on it again.
      */
     fun thumbnail(
         look: PageLook,

@@ -72,7 +72,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 /*
- * The sticker panel (the designer; handoff items 406 and 408). The Stickers button at the end of
+ * The sticker panel (the designer). The Stickers button at the end of
  * the toolbar drops it down under itself, like a pen panel.
  *
  * 1. The panel is three squares wide. Top row: a plus and "Add" on the left,
@@ -106,8 +106,8 @@ private val StickerSquare = Color(0xFF43444F)
 private val StickerViolet = Color(0xFF7F00FF)
 
 /**
- * The keyboard sticker button's icon (the designer, handoff item 420): a clipboard outline with
- * a K on it, K for keyboard. One outline, no button shape (handoff rule 24).
+ * The keyboard sticker button's icon (the designer): a clipboard outline with
+ * a K on it, K for keyboard. One outline, no button shape.
  */
 private val KeyboardStickerIcon: ImageVector =
     ImageVector.Builder("keyboard_sticker", 24.dp, 24.dp, 24f, 24f).apply {
@@ -172,7 +172,7 @@ fun StickerPanel(
     val version = StickerStore.version.intValue
     var all by remember { mutableStateOf(StickerStore.list(context)) }
     LaunchedEffect(version) { all = StickerStore.list(context) }
-    // Matched with the Sliver Stickers folder each time the panel opens (handoff item 407).
+    // Matched with the Sliver Stickers folder each time the panel opens.
     LaunchedEffect(Unit) { StickerStore.sync(context) }
     remember { StickerStore.loadFavorites(context) }
     val starred = StickerStore.favorites.value
@@ -182,7 +182,7 @@ fun StickerPanel(
     var menu by remember { mutableStateOf(false) }
     var askDelete by remember { mutableStateOf(false) }
     var panelBox by remember { mutableStateOf(Rect.Zero) }
-    // The keyboard sticker button (handoff items 415.3, 420, 421): the keyboard is up, waiting
+    // The keyboard sticker button: the keyboard is up, waiting
     // for one sticker.
     var fromKeyboard by remember { mutableStateOf(false) }
     // The panel going away mid-hold lets the held sticker go.
@@ -247,7 +247,7 @@ fun StickerPanel(
                     modifier = Modifier.padding(start = 10.dp),
                 )
             } else {
-                // Plain words, no filled button (handoff rule 24).
+                // Plain words, no filled button.
                 Row(
                     modifier = Modifier
                         .height(36.dp)
@@ -415,7 +415,7 @@ fun StickerPanel(
                                 .pointerInput(Unit) { detectTapGestures { } },
                         ) {
                             StickerMenuWord(if (picked.size == 1) "Delete this sticker?" else "Delete these stickers?", bold = true) {}
-                            // Plain words, Yes on the left and No on the right (handoff rule 24).
+                            // Plain words, Yes on the left and No on the right.
                             Row {
                                 StickerMenuWord("Yes") {
                                     val gone = all.filter { it.name in picked }
@@ -453,7 +453,7 @@ fun StickerPanel(
 }
 
 /**
- * The keyboard sticker button's pop-up (handoff items 415.3, 420, 421). A small box right under
+ * The keyboard sticker button's pop-up. A small box right under
  * the panel says "Pick a sticker from your keyboard", and a hidden text box that takes only
  * pictures brings up the keyboard. Any keyboard that sends stickers to apps works (the tablet's own,
  * Gboard, EweSticker); typed letters do nothing. The first picture sent comes to [onSticker];
@@ -593,7 +593,7 @@ private fun StickerSquareView(
                 modifier = Modifier.fillMaxSize().padding(6.dp).alpha(if (held) 0.3f else 1f),
             )
         }
-        // A plain small star, no badge behind it (handoff rule 24). A picked sticker has its ring only.
+        // A plain small star, no badge behind it. A picked sticker has its ring only.
         if (starred) {
             Icon(SliverIcons.Star, contentDescription = "Favorite", tint = Color.White, modifier = Modifier.align(Alignment.TopStart).padding(4.dp).size(14.dp))
         }

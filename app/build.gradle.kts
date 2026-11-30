@@ -50,7 +50,7 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation(libs.protobuf.javalite)
     implementation(libs.protobuf.kotlin.lite)
-    // Front buffered rendering for the live stroke (Appendix B section 9, issue #8).
+    // Front buffered rendering for the live stroke (Appendix B section 9).
     implementation(libs.androidx.graphics.core)
     // PDF export (item 61): unmarked imported PDF pages are copied into the exported PDF
     // unchanged, which needs a PDF library. Offline; Apache 2.0.

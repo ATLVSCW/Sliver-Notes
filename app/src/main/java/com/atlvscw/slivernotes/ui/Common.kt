@@ -550,7 +550,7 @@ fun FolderTile(
     val nameSize = if (frame != null) framedNameSize(folder.name, nameFont, 13f, 112.dp * frame.nameWidth) else 13f
     Column(modifier = Modifier.width(112.dp)) {
       // The cover is longer than it is wide, like a notebook (the designer, from the designer's own
-      // mock-up; handoff 312): as tall as a note's square with its name and date under it, so a
+      // mock-up): as tall as a note's square with its name and date under it, so a
       // row of folders and notes ends on one line. The unseen words below are a note tile's
       // own lines and give the cover that height. With [under] (Trash, Backups) the cover ends
       // where a note's name ends and the words go under it, as under a note.

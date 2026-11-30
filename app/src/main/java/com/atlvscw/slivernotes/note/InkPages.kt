@@ -33,7 +33,7 @@ class InkPicture(val bitmap: Bitmap, val left: Int, val top: Int, val pageWidthP
 
 /**
  * Page pictures, kept shapes and the pages' strokes for the pages near the screen (Drawing rules
- * 1, 2, 4 and 11; handoff item 105, steps 1 and 2). Shapes are built and pictures are drawn on
+ * 1, 2, 4 and 11). Shapes are built and pictures are drawn on
  * their own thread, never on the screen's thread. Pages far from the screen are let go, the one
  * used longest ago first.
  *
@@ -42,7 +42,7 @@ class InkPicture(val bitmap: Bitmap, val left: Int, val top: Int, val pageWidthP
  */
 /**
  * A sharp picture of the part of a page that is on the screen while the note is zoomed in
- * (master items 10 and 113.11; handoff item 151). [zoomWidth] is how many of its pixels the whole
+ * (master items 10 and 113.11). [zoomWidth] is how many of its pixels the whole
  * page is wide (the page's width at 100%, [baseWidthPx], times the zoom); [left] and [top] are
  * where the picture starts on a page that wide.
  */
@@ -68,7 +68,7 @@ object InkPages {
     private val shapes = LruCache<String, List<InkShape>>(24)
 
     /**
-     * The Highlighter's shapes by note and page (handoff item 238), for every page of the open
+     * The Highlighter's shapes by note and page, for every page of the open
      * note whose shapes were built: the page lays them on by itself, multiplied, each time it is
      * drawn ([InkShapes.drawGlaze]), so they are not in its ink picture. Written on the ink
      * thread ([keep], [unkeep]) before the page is told to draw again; read on the main thread.
@@ -103,7 +103,7 @@ object InkPages {
     /** Goes up each time a page's picture changes, so the page is drawn again. Main thread only. */
     private val versions = mutableStateMapOf<String, Int>()
 
-    // ---- The sharp pictures for zooming in (handoff item 151) ----
+    // ---- The sharp pictures for zooming in ----
     //
     // Above 100% the page's picture is the 100% one shown bigger, so its ink is soft. Once the
     // zoom and the pages have come to rest, each page on the screen gets a second picture of
@@ -634,7 +634,7 @@ object InkPages {
     }
 
     /**
-     * A finished stroke goes on its page (handoff item 105, step 2). On the main thread, right
+     * A finished stroke goes on its page. On the main thread, right
      * away: it goes into the page's strokes and the page is saved (hard rule A2; Appendix B
      * section 7). Then, on the ink thread, its shape is built once and only it is added to the
      * page's picture [widthPx] wide. [onShown] runs on the main thread once the page shows it.
@@ -660,7 +660,7 @@ object InkPages {
             now.toBuilder().addItems(item).build().also { held.put(pk, it) }
         }
         session.savePage(pageId, page)
-        // Undo pieces (handoff item 477): the page's state before and after this stroke.
+        // Undo pieces: the page's state before and after this stroke.
         val take = try {
             val from = stateOf(pk, was!!)
             val after = stateStep(from, item)
@@ -692,7 +692,7 @@ object InkPages {
                 // Strokes go on their pages in the order they were written.
                 flush()
                 if (shape != null && shape.glaze) {
-                    // The Highlighter (handoff item 238): it only joins the page's shapes; the
+                    // The Highlighter: it only joins the page's shapes; the
                     // page lays it on, multiplied, when it is told to draw again below.
                     addGlaze(pk, shape)
                     // No picture holds the Highlighter, so Undo has nothing to lay back.
@@ -723,7 +723,7 @@ object InkPages {
     }
 
     /**
-     * A Highlighter stroke (handoff item 238) joins the page's kept shapes. No picture changes:
+     * A Highlighter stroke joins the page's kept shapes. No picture changes:
      * the Highlighter is not in them. Ink thread only.
      */
     private fun addGlaze(pk: String, shape: InkShape) {
@@ -851,7 +851,7 @@ object InkPages {
     }
 
     /**
-     * One pass of the eraser (handoff item 105, step 3). On the main thread, right away: the
+     * One pass of the eraser. On the main thread, right away: the
      * page's strokes become [items]. Nothing is saved yet; [save] does that when the touch ends.
      * Then, on the ink thread: the shapes of the strokes taken off ([removed]) go, the new pieces
      * ([added]) get theirs, the shapes are put in the order [order], and only the box [dirty] (in
@@ -916,7 +916,7 @@ object InkPages {
     private val waiting = HashMap<String, Waiting>()
 
     /**
-     * One pass of the stroke eraser (the designer, Build 332: "still very slow"; handoff item 455). As
+     * One pass of the stroke eraser (the designer, Build 332: "still very slow"). As
      * [erased], its own copy: the page's strokes become [items] at once. But the ink thread takes
      * every pass that has come in since it last looked together: the shapes change pass by pass
      * in the same order, and the page's picture is then drawn again once for each box, boxes that
@@ -1029,7 +1029,7 @@ object InkPages {
     }
 
     /**
-     * One touch of the area eraser with the eraser mask (handoff item 429; the reference app's
+     * One touch of the area eraser with the eraser mask (the reference app's
      * way, items 98, 99 and 183.3, the designer on Build 79: "much snappier"). While the eraser moves the
      * screen wipes its path out of the page's ink by itself ([com.atlvscw.slivernotes.ui.EraseMasks]),
      * so no ink is drawn again: each pass only has its shapes worked out here ([erasedQuiet]),
@@ -1103,7 +1103,7 @@ object InkPages {
             if (now != null) {
                 val next = now.toBuilder().clearItems().addAllItems(items).build()
                 held.put(pk, next)
-                // Undo pieces (handoff item 477): the page's state before and after this touch.
+                // Undo pieces: the page's state before and after this touch.
                 try {
                     val from = stateOf(pk, now)
                     val to = stateOf(pk, next)
@@ -1155,7 +1155,7 @@ object InkPages {
         }
     }
 
-    // ---- Undo pieces (handoff item 477; the order of items 428 and 430.2) ----
+    // ---- Undo pieces (the order of items 428 and 430.2) ----
     //
     // Undo and Redo used to draw the changed box of the page's picture again from every stroke
     // that reaches it, which is slow on a page of heavy marks (the designer, Builds 79 and 332). Now, when a
@@ -1637,7 +1637,7 @@ object InkPages {
     }
 
     /**
-     * Undo and Redo (handoff item 477). Its own copy of [erased] as Undo used it: the page's
+     * Undo and Redo. Its own copy of [erased] as Undo used it: the page's
      * strokes become [items] at once, and on the ink thread the shapes follow. Then, where the
      * pieces kept for this very change are there ([from] and [to] are the page's states before
      * and after, [stateOf]), they are laid back into the page's pictures; otherwise the box
@@ -1709,7 +1709,7 @@ object InkPages {
 
     /**
      * The page's items become [items] when only its pictures changed (items 94 to 98; the designer,
-     * design repo issue #40: pictures sit under all ink, so its ink picture stays as
+     * pictures sit under all ink, so its ink picture stays as
      * it is). Saved at once (hard rule A2), and the page is drawn again. A page not held is read
      * first; one that cannot be read is never written over. Main thread.
      */
@@ -1903,7 +1903,7 @@ object InkPages {
     }
 
     private fun draw(all: List<InkShape>, look: PageLook, widthPx: Int): InkPicture? {
-        // The Highlighter is not part of the ink picture (handoff item 238).
+        // The Highlighter is not part of the ink picture.
         val kept = if (all.any { it.glaze }) all.filter { !it.glaze } else all
         if (kept.isEmpty()) return null
         val box = pixelBox(kept, look, widthPx) ?: return null

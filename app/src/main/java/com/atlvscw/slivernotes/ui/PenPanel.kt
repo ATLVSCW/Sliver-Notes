@@ -120,7 +120,7 @@ fun PenPanel(
     val ask = remember { QuickColorAsk() }
     val context = LocalContext.current
     remember { FavoritePens.load(context) }
-    // The favorites view (issue #39) takes the place of the rows under the top row, at the
+    // The favorites view takes the place of the rows under the top row, at the
     // height those rows had, so the panel never changes size.
     var favoritesView by remember { mutableStateOf(false) }
     var rowsHeight by remember { mutableIntStateOf(0) }
@@ -174,7 +174,7 @@ fun PenPanel(
             .verticalScroll(rememberScrollState())
             .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
     ) {
-        // The favorite pens button (the mug) and the star (item 9; the designer, issue #39), the
+        // The favorite pens button (the mug) and the star (item 9; the designer), the
         // panel's name and the X, over a thin line. Both icons are 26 dp in the same 32 dp spaces,
         // so the row is as tall as before.
         val match = FavoritePens.list.firstOrNull { it.sameAs(now()) }
@@ -280,7 +280,7 @@ fun PenPanel(
                     }
                 }
 
-                // The rows under the pens, in the master's order (item 8.3; the designer, issue #23), so
+                // The rows under the pens, in the master's order (item 8.3; the designer), so
                 // that Size is the easiest row to reach: the style buttons, Opacity, Size, Tilt starts
                 // at, then the switches. Only the order changed; each row is as it was.
                 // Line style, Ballpoint and Pencil only: solid, thin tapered, dashed, dotted (item 8.3).
@@ -362,7 +362,7 @@ fun PenPanel(
                     }
                 }
 
-                // Quick color bar (item 8.5; the designer, issue #38): the pen set's Recent and
+                // Quick color bar (item 8.5; the designer): the pen set's Recent and
                 // Favorites rows, the eyedropper and the color wheel button. A tap gives the pen that color.
                 QuickColorBar(
                     setName = ColorStore.PEN,
@@ -653,7 +653,7 @@ private fun DrawScope.drawPen(id: String, tip: Color, colorCone: Boolean = false
 }
 
 /**
- * The favorites view (item 9; the designer, issue #39): the saved pens in rows of five, each
+ * The favorites view (item 9; the designer): the saved pens in rows of five, each
  * the pen's own drawing with its tip in its color and its size under it, at the height the
  * panel's rows had. The one matching the current pen sits in the gray box. A tap picks it; a
  * long-press asks "Remove from favorites?" (Yes left, No right) under the pens, and a touch

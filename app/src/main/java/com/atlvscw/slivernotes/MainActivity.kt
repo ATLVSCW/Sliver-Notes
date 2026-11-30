@@ -556,7 +556,7 @@ class MainActivity : ComponentActivity() {
                                 drawerOpen = false
                                 screen = SCREEN_APPLOCK
                             },
-                            // A new Readme note on home, never opened by itself (handoff item 371).
+                            // A new Readme note on home, never opened by itself.
                             onReadme = {
                                 drawerOpen = false
                                 readmeScope.launch {

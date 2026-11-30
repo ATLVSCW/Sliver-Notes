@@ -23,7 +23,7 @@ import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 
-/** A PDF that asks for a password (item 58). Not supported yet; see design repo issue. */
+/** A PDF that asks for a password (item 58). Not supported yet. */
 class PdfLockedException : IOException("This PDF has a password")
 
 /** A file that is not a PDF Android can read. */
@@ -261,7 +261,7 @@ object PdfPages {
     }
 
     /** For the note thread (thumbnails): waits for the page to be drawn. Not kept in the cache. */
-    // ---- The sharp pictures for zooming in (master item 113.11; handoff item 151) ----
+    // ---- The sharp pictures for zooming in (master item 113.11) ----
     //
     // Above 100% a PDF page's picture is the 100% one shown bigger. Once the zoom and the pages
     // have come to rest, the part of the page on the screen is drawn again at the zoom's own

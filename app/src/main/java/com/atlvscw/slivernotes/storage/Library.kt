@@ -134,10 +134,10 @@ object Library {
     /** The added fonts' files (item 86; the designer). Never shown on the home or folder screens. */
     const val FONTS_FOLDER = "Sliver Fonts"
 
-    /** The sticker collection's files (handoff item 407; the designer). Never shown on the home or folder screens. */
+    /** The sticker collection's files (the designer). Never shown on the home or folder screens. */
     const val STICKERS_FOLDER = "Sliver Stickers"
 
-    /** The Custom tab's templates' files (handoff item 407; the designer). Never shown on the home or folder screens. */
+    /** The Custom tab's templates' files (the designer). Never shown on the home or folder screens. */
     const val TEMPLATES_FOLDER = "Sliver Templates"
 
     private data class Child(val docId: String, val name: String, val mime: String, val modified: Long)
@@ -340,7 +340,7 @@ object Library {
                     runCatching { zip.read(e) }.getOrNull()?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
                 }
             }
-            // The first page's ink for the tile, as kept shapes (handoff item 105, step 1). A
+            // The first page's ink for the tile, as kept shapes. A
             // page that cannot be read shows the tile without ink.
             val firstItems = first?.let { page ->
                 zip.entry(NoteFormat.pageEntry(page.optString("id")))?.let { e ->

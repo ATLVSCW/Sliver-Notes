@@ -14,7 +14,7 @@ object PictureClipboard {
 
     /**
      * When [clip] was copied (System.currentTimeMillis), to tell whether it or Android's
-     * clipboard holds the newest copy (Paste, design repo issue #42).
+     * clipboard holds the newest copy (Paste).
      */
     @Volatile
     var copiedAt: Long = 0L

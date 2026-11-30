@@ -88,8 +88,8 @@ class PicSelection(val pageId: String, val itemId: Long, val pic: Pic)
 class PicHold(val pageId: String, val itemId: Long, val locked: Boolean)
 
 /**
- * Pictures on the note's pages (items 2, 94 to 98; the designer: pictures sit under all ink,
- * design repo issue #40). One picture at a time is selected; it shows its frame, handles, rotate
+ * Pictures on the note's pages (items 2, 94 to 98; the designer: pictures sit under all ink).
+ * One picture at a time is selected; it shows its frame, handles, rotate
  * knob and menu, and floats above everything while it is selected. Each finished move, resize,
  * turn, crop, lock, unlock and delete is saved at once and is one Undo step.
  */
@@ -139,14 +139,14 @@ class PictureEdit(val session: NoteSession) {
 
     /**
      * A picture dragged to the top (-1) or bottom (1) edge of the screen scrolls the pages that
-     * way (the designer, issue #41), faster the longer it is held there; 0 when it is not.
+     * way (the designer), faster the longer it is held there; 0 when it is not.
      */
     var edgeDir by androidx.compose.runtime.mutableIntStateOf(0)
 
     /**
      * The picture being carried by its body: drawn above all the pages, its middle at ([x], [y])
      * in the pages list's own pixels, [scale] pixels to the point. Its own page may scroll far
-     * away meanwhile (issue #41).
+     * away meanwhile.
      */
     var floating by mutableStateOf<FloatingPic?>(null)
 
@@ -159,7 +159,7 @@ class PictureEdit(val session: NoteSession) {
     private fun items(pageId: String): List<Item>? = InkPages.page(session.inkKey, pageId)?.itemsList
 
     fun select(pageId: String, item: Item) {
-        // A crop under way on another picture is kept first (tap off, issue #41).
+        // A crop under way on another picture is kept first (tap off).
         keepCrop()
         hold = null
         more = false
@@ -170,7 +170,7 @@ class PictureEdit(val session: NoteSession) {
 
     /**
      * Tap off the picture: it is placed (it was saved with each change already, item 94.5). In
-     * crop mode the crop is kept first (the designer, issue #41: no Reset, Cancel or Done).
+     * crop mode the crop is kept first (the designer: no Reset, Cancel or Done).
      */
     fun place() {
         keepCrop()
@@ -196,7 +196,7 @@ class PictureEdit(val session: NoteSession) {
 
     /**
      * The shape [pts] (page points) was drawn around the part to keep: it becomes the picture's
-     * lasso crop at once, with no Done (as Crop, issue #41), one Undo step. The picture file is
+     * lasso crop at once, with no Done (as Crop), one Undo step. The picture file is
      * never changed; Undo brings the picture back as it was.
      */
     fun keepLassoCrop(pts: List<Offset>) {
@@ -363,7 +363,7 @@ class PictureEdit(val session: NoteSession) {
     }
 
     /**
-     * Save image (item 98; issue #41): the full original picture, uncropped, into the tablet's
+     * Save image (item 98): the full original picture, uncropped, into the tablet's
      * Pictures folder, in "Sliver Notes", so it shows in the gallery app.
      */
     fun saveImage(context: android.content.Context, pageId: String, itemId: Long) {
@@ -455,13 +455,13 @@ class PictureEdit(val session: NoteSession) {
     }
 
     /**
-     * Paste from the + menu (the designer, design repo issue #42): "Tap where it goes" shows, and
+     * Paste from the + menu (the designer): "Tap where it goes" shows, and
      * the next tap on any page, finger or pen, puts the picture there ([pasteAt]). While waiting
      * nothing draws or erases (the note screen turns the tools off), and Back stops waiting.
      */
     var pasteArmed by mutableStateOf(false)
 
-    /** The small Paste bubble from a long-press on an empty spot (issue #42), in page points. */
+    /** The small Paste bubble from a long-press on an empty spot, in page points. */
     var bubble by mutableStateOf<PasteSpot?>(null)
 
     /**
@@ -490,7 +490,7 @@ class PictureEdit(val session: NoteSession) {
         return board.primaryClipDescription?.hasMimeType("image/*") == true
     }
 
-    /** The + menu's Paste: waits for the tap that says where (issue #42). */
+    /** The + menu's Paste: waits for the tap that says where. */
     fun armPaste(context: android.content.Context) {
         hold = null
         bubble = null
@@ -505,7 +505,7 @@ class PictureEdit(val session: NoteSession) {
     }
 
     /**
-     * Paste at a spot (issue #42): whatever was copied last goes on [pageId], centered at
+     * Paste at a spot: whatever was copied last goes on [pageId], centered at
      * ([x], [y]) in page points, still fully inside the page, unlocked, on top of the page's
      * pictures, and selected. A picture on Android's clipboard newer than the Sliver copy goes in
      * exactly as its file is, about a third of the page's size; a Sliver copy keeps its size,
@@ -558,7 +558,7 @@ class PictureEdit(val session: NoteSession) {
     }
 
     /**
-     * Clipboard in a locked picture's long-press menu (the designer, issue #43): the picture goes
+     * Clipboard in a locked picture's long-press menu (the designer): the picture goes
      * on Android's own clipboard, to paste into other apps. It opens nothing.
      */
     fun toAndroidClipboard(context: android.content.Context, pageId: String, itemId: Long) {
@@ -616,7 +616,7 @@ fun drawPagePictures(canvas: android.graphics.Canvas, items: List<Item>, scale: 
 
 private val PicPaint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
 
-/** Where the Paste bubble sits (issue #42): the page and the long-pressed spot in page points. */
+/** Where the Paste bubble sits: the page and the long-pressed spot in page points. */
 class PasteSpot(val pageId: String, val x: Float, val y: Float)
 
 /** What a touch on the selected picture took hold of. */
@@ -633,7 +633,7 @@ fun Modifier.pictureTaps(edit: PictureEdit, pageId: String, scale: () -> Float, 
     pointerInput(edit, pageId) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
-            // While Paste waits for its tap, the tap is [pasteTaps]'s (issue #42).
+            // While Paste waits for its tap, the tap is [pasteTaps]'s.
             if (edit.pasteArmed) return@awaitEachGesture
             if (down.isConsumed || !canTouch(down.type)) return@awaitEachGesture
             val items = InkPages.page(edit.session.inkKey, pageId)?.itemsList ?: return@awaitEachGesture
@@ -644,7 +644,7 @@ fun Modifier.pictureTaps(edit: PictureEdit, pageId: String, scale: () -> Float, 
             val slop = viewConfiguration.touchSlop
             var moved = false
             var lifted = false
-            // A locked picture's menu waits a little longer (the designer, issue #41).
+            // A locked picture's menu waits a little longer (the designer).
             val wait = if (hit.second.locked) LOCKED_PRESS_MS else viewConfiguration.longPressTimeoutMillis
             withTimeoutOrNull(wait) {
                 while (true) {
@@ -683,7 +683,7 @@ fun Modifier.pictureTaps(edit: PictureEdit, pageId: String, scale: () -> Float, 
     }
 
 /**
- * Paste at a spot (the designer, design repo issue #42), its own touch code beside
+ * Paste at a spot (the designer), its own touch code beside
  * [pictureTaps]. While Paste from the + menu waits ([PictureEdit.pasteArmed]), the next tap on
  * this page, finger or pen, puts the picture where it lands; a touch that moves still scrolls.
  * Otherwise a long-press on an empty spot (not on a picture) shows the Paste bubble there, when
@@ -746,7 +746,7 @@ fun Modifier.pasteTaps(
     }
 
 /**
- * The small Paste bubble (issue #42) just above the long-pressed spot, at full size whatever the
+ * The small Paste bubble just above the long-pressed spot, at full size whatever the
  * zoom, styled as the picture menus. A tap on it pastes there; a tap anywhere else closes it.
  */
 @Composable
@@ -795,7 +795,7 @@ fun Modifier.pictureTapOff(edit: PictureEdit): Modifier = pointerInput(edit) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
         if (edit.touchedAt == down.uptimeMillis) return@awaitEachGesture
-        // Any other touch closes the Paste bubble (issue #42).
+        // Any other touch closes the Paste bubble.
         edit.bubble = null
         if (edit.selected == null && edit.hold == null) return@awaitEachGesture
         if (down.type == PointerType.Stylus || down.type == PointerType.Eraser) {
@@ -822,7 +822,7 @@ fun Modifier.pictureTapOff(edit: PictureEdit): Modifier = pointerInput(edit) {
  * The selected picture on its page (items 94 to 96; sheets 14 to 16a): the picture itself above
  * everything, its bright violet frame with eight handles and the rotate knob, and the menu just
  * above it. In crop mode, the whole picture dimmed with the crop box and its corner brackets,
- * kept when the picture is tapped off (issue #41). [canTouch] as for [pictureTaps].
+ * kept when the picture is tapped off. [canTouch] as for [pictureTaps].
  */
 @Composable
 fun BoxScope.SelectedPicture(
@@ -1007,7 +1007,7 @@ fun BoxScope.SelectedPicture(
                             Grab.Knob -> {
                                 val raw = Math.toDegrees(atan2((px - start.cx).toDouble(), -(py - start.cy).toDouble())).toFloat()
                                 var a = ((raw % 360f) + 360f) % 360f
-                                // It catches and holds at exactly level and upright (issue #41).
+                                // It catches and holds at exactly level and upright.
                                 for (t in floatArrayOf(0f, 90f, 180f, 270f, 360f)) if (abs(a - t) < CATCH_DEGREES) a = t % 360f
                                 // A turned picture shrinks so all its corners stay on the page (item 94.6).
                                 draft = start.copy(rot = a).inside(look.width, look.height)
@@ -1095,7 +1095,7 @@ fun BoxScope.SelectedPicture(
                 )
             }
         }
-        // The menu follows the picture while it is moved (issue #41); none while cropping.
+        // The menu follows the picture while it is moved; none while cropping.
         if (crop == null && !edit.lassoCrop && !carried) PictureMenu(edit, sel, draft, look, scale, knobGapPx)
     }
 }
@@ -1136,7 +1136,7 @@ private fun dropCarried(edit: PictureEdit, sel: PicSelection, pic: Pic, scale: F
 }
 
 /**
- * The carried picture (issue #41), above all the pages, with its bright violet frame. Goes in
+ * The carried picture, above all the pages, with its bright violet frame. Goes in
  * the pages list's own box, over the list.
  */
 @Composable
@@ -1281,7 +1281,7 @@ private fun DrawScope.drawCropFrame(pic: Pic, c: FloatArray, scale: Float) {
 }
 
 /**
- * The picture menu (item 95; the designer, issue #41), left to right: Crop, Lock, Copy, Cut,
+ * The picture menu (item 95; the designer), left to right: Crop, Lock, Copy, Cut,
  * Lasso crop, the Fit to page width symbol button, Delete. No 3-dot, no Paste. It never turns:
  * it stays level just above the picture's highest point and its rotate knob, or under the
  * picture when there is no room above.
@@ -1410,7 +1410,7 @@ private fun MenuWord(label: String, dim: Boolean = false, onClick: () -> Unit) {
 /**
  * A picture's long-press menu (items 94.11, 98; sheets 16a, 16b) over the picture on its page.
  * Unlocked: Lock. Locked: the 44 dp lock symbol on the picture, and Copy, Paste, Unlock,
- * Clipboard (Android's own clipboard, issue #43), Share and Save image.
+ * Clipboard (Android's own clipboard), Share and Save image.
  */
 @Composable
 fun BoxScope.PictureHoldMenu(edit: PictureEdit, page: NoteSession.PageInfo, widthPx: Int) {

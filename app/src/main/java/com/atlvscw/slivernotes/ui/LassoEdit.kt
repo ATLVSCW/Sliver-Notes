@@ -107,14 +107,14 @@ class LassoEdit(val session: NoteSession) {
     /** Set by the note screen: how the short messages show ("Copied"). */
     var message: (String) -> Unit = {}
 
-    /** True while the 3-dot menu shows the "Bake ink?" question in place of its rows (handoff item 249). */
+    /** True while the 3-dot menu shows the "Bake ink?" question in place of its rows. */
     var askBake by mutableStateOf(false)
 
-    /** Set by the note screen: bakes these strokes of this page onto the page (handoff item 249). */
+    /** Set by the note screen: bakes these strokes of this page onto the page. */
     var onBake: (String, Set<Long>) -> Unit = { _, _ -> }
 
     /**
-     * Bake ink (the designer, handoff item 249), after Yes: the selected strokes become part of
+     * Bake ink (the designer), after Yes: the selected strokes become part of
      * the page's deepest layer, and the selection ends. Pictures are not baked.
      */
     fun bake() {

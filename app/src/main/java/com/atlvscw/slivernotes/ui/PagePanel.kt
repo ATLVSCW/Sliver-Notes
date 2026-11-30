@@ -746,7 +746,7 @@ fun PageGhost(drag: PageDrag, session: NoteSession, origin: Offset) {
 /**
  * The page selection bar (88.3; prototype .pgbar): at the bottom left over the page panel, wider
  * than the panel, shown while at least one page is picked. Copy, Cut, Share, Save as, Bake
- * (the designer, handoff item 249), Delete: icons with the word under each, 64 dp tall, radius
+ * (the designer), Delete: icons with the word under each, 64 dp tall, radius
  * 16, buttons 56 dp wide.
  */
 @Composable
@@ -797,7 +797,7 @@ fun PageSelectionBar(
 }
 
 /**
- * The page panel's Bake question (the designer, handoff item 249): a small box in the toolbar's
+ * The page panel's Bake question (the designer): a small box in the toolbar's
  * dark gray, just above the page selection bar, never a big box in the middle of the screen.
  * [words] is the question, with Yes on the left and No on the right (C.7); while pages are being
  * baked [working] is shown in its place with no buttons.

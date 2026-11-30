@@ -50,7 +50,7 @@ import java.math.RoundingMode
 import kotlin.math.roundToInt
 
 /*
- * The calculator (handoff item 362; the designer, Calculator_Mock_3). Its own file; no other
+ * The calculator (the designer, Calculator_Mock_3). Its own file; no other
  * panel's code is shared with it.
  *
  * 1. A toolbar button (between Bookmark and Customize to start; moves and hides in Customize

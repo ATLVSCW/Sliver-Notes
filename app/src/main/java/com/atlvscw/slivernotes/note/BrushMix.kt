@@ -21,7 +21,7 @@ import kotlin.random.Random
 
 /**
  * Paint mixing for the Smooth Paintbrush (master item 18.3.4; the designer), with the numbers of
- * the Paintbrush test page (design repo, pen_reference/Sliver_Paintbrush_Test.html, wetBrush):
+ * the Paintbrush test page (the design, pen_reference/Sliver_Paintbrush_Test.html, wetBrush):
  *
  * 1. The brush carries 16 strips of paint across its width, all the picked color when the pen
  *    comes down. Lifting the pen cleans the brush: every stroke starts over.

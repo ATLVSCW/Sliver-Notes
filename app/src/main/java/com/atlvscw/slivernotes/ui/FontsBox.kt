@@ -103,14 +103,14 @@ private val FONT_TYPES = arrayOf(
 
 /**
  * The "Fonts" box over the drawer (item 86; sheets 27b, 27c; changed by the designer from
- * "Sliver Notes Fonts Box Mock 1", handoff items 457 to 461): close X on the left, the title on
+ * "Sliver Notes Fonts Box Mock 1"): close X on the left, the title on
  * the right; two options, "Folders and titles" (the font and color a new or renamed folder name
  * or note title gets: [NameDefaults]) and "Typing in a note" (the font, size and color typing
  * starts in: [typing]); "+ Add font" and "Favorites" side by side; the scrolling font list; then
  * Color, with Size before it on the typing side.
  *
  * The four bubbles are alike: a thin gray line and no fill, and a ring in the box line's color
- * (Sliver purple, bright violet in dark mode) on the one that is on. Nothing is filled (rule 24).
+ * (Sliver purple, bright violet in dark mode) on the one that is on. Nothing is filled.
  *
  * Long-press a font to make it a favorite or take that back; a favorite has a star and stays in
  * its usual place in the list, and Favorites shows only the favorites. An added font's X asks "Remove this font?",
@@ -271,7 +271,7 @@ fun FontsBox(
                 FontChip("Favorites", favoritesOnly, c, Modifier.weight(1f), icon = SliverIcons.Star, iconTint = c.boxLine) { favoritesOnly = !favoritesOnly }
             }
             Spacer(Modifier.height(6.dp))
-            // The designer (handoff item 144): fonts can also be dropped into the folder.
+            // The designer: fonts can also be dropped into the folder.
             SmallLabel("You can also put .ttf or .otf files in the Sliver Fonts folder inside your notes folder.", c)
             Spacer(Modifier.height(10.dp))
             Divider(c)
@@ -293,7 +293,7 @@ fun FontsBox(
             }
             SmallLabel("Color", c)
             Spacer(Modifier.height(8.dp))
-            // The color typing starts in (item 86; the designer, handoff item 251), two rows of
+            // The color typing starts in (item 86; the designer), two rows of
             // seven, as many as fit the box. Top: a jet black button and a white button that are
             // always there, the color wheel, then the pens' four newest recent colors (a color
             // picked with the wheel becomes the newest). Bottom: the pens' first seven favorite
