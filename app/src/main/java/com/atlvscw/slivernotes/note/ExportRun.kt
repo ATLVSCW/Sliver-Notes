@@ -66,7 +66,7 @@ object ExportRun {
             }
             if (ok) listOf(Made(file, "application/pdf")) else null
         }
-        Kind.Picture -> NoteExport.pictures(session, pageIds, dir) { n, of ->
+        Kind.Picture -> NoteExport.pictures(context, session, pageIds, dir) { n, of ->
             progress("${label}Saving page $n of $of")
         }?.map { Made(it.first, it.second) }
     }

@@ -2842,7 +2842,9 @@ private fun Pages(
             snapshotFlow { edit.edgeDir }.collectLatest { dir ->
                 if (dir == 0) return@collectLatest
                 val began = System.nanoTime()
-                val base = with(density) { 6.dp.toPx() }
+                // The same speed on the screen at any zoom, as the lasso's (the designer: zoomed in,
+                // the screen moved really fast).
+                val base = with(density) { 6.dp.toPx() } / zoom.zoom.coerceAtLeast(0.01f)
                 while (true) {
                     withFrameNanos { }
                     if (latestLocked.value) continue
@@ -2859,7 +2861,10 @@ private fun Pages(
             snapshotFlow { edit.edgeDir }.collectLatest { dir ->
                 if (dir == 0) return@collectLatest
                 val began = System.nanoTime()
-                val base = with(density) { 6.dp.toPx() }
+                // The same speed on the screen at any zoom: the list's steps are made bigger by the
+                // zoom, so each is made that much smaller here (the designer: zoomed in, the lasso
+                // moved the screen really fast).
+                val base = with(density) { 6.dp.toPx() } / zoom.zoom.coerceAtLeast(0.01f)
                 while (true) {
                     withFrameNanos { }
                     if (latestLocked.value) continue
@@ -3446,6 +3451,11 @@ private fun PageView(
                 // time, so it is sharp at any zoom; the newest strokes, straight from where they
                 // are kept, so a stroke shows in the very drawing that switches the live layer off.
                 glazeSeen
+                // The Highlighter and the ink stop at the page's edges (the designer: a stroke past
+                // the edge showed in the gap between pages), as the live stroke already does. The
+                // strokes themselves are kept whole; only what shows is cut.
+                val pageClip = it.nativeCanvas.save()
+                it.nativeCanvas.clipRect(0f, 0f, size.width, size.height)
                 // The eraser mask: while the area eraser moves, its path is
                 // wiped out of the Highlighter and the ink here, and no ink is drawn again.
                 val eraseMasks = EraseMasks.on(session.inkKey, page.id)
@@ -3499,6 +3509,7 @@ private fun PageView(
                     EraseMasks.draw(it.nativeCanvas, eraseMasks, scale)
                     it.nativeCanvas.restoreToCount(eraseLayer)
                 }
+                it.nativeCanvas.restoreToCount(pageClip)
             }
         }
         if (damaged) {

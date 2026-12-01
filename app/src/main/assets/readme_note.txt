@@ -53,7 +53,7 @@ It has no internet access at all. Nothing leaves your tablet.
 33. **Duplicate and Move:** copy a note or folder, or move it into another folder.
 34. **Trash:** nothing is gone for good until you empty it. Restore puts it back where it was.
 35. **Backups:** up to 30 earlier versions of each note, kept inside the note.
-36. **Save as, Share and Print:** PDF, pictures, text file or Markdown file.
+36. **Save as, Share and Print:** PDF, pictures, text file or Markdown file. Export and bake quality, in the home screen menu, has two switches: High quality saves PDFs, pictures and bakes at 600 dots per inch, and Original pictures puts each picture into PDFs and bakes at its full sharpness.
 37. **Import and Open file:** PDFs, even whole books, become pages you can write on, as one note or separate notes.
 38. **Add note to Home screen:** a note's first page as a widget on your Home screen; tap it to open the note.
 

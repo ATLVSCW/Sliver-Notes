@@ -105,6 +105,26 @@ class AppSettings(context: Context) {
         }
 
     /**
+     * Export and bake quality, "High quality" (item 35): off, PDFs, pictures and bakes are made
+     * at 300 dots to the inch; on, at 600. The note itself always keeps full quality.
+     */
+    var highQuality: Boolean
+        get() = prefs.getBoolean(KEY_HIGH_QUALITY, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_HIGH_QUALITY, value).commit()
+        }
+
+    /**
+     * Export and bake quality, "Original pictures" (item 36): on, each picture goes into a
+     * saved PDF or a bake at its file's full sharpness, laid over the page.
+     */
+    var originalPictures: Boolean
+        get() = prefs.getBoolean(KEY_ORIGINAL_PICTURES, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_ORIGINAL_PICTURES, value).commit()
+        }
+
+    /**
      * The typing defaults from the drawer's Fonts box (item 86): every note types in them until
      * it picks its own (item 70). Saved now; the note screen uses them when typing comes.
      */
@@ -505,6 +525,8 @@ class AppSettings(context: Context) {
         const val KEY_BACKUPS = "backups"
         const val KEY_HIDE_NAV = "hide_nav_bar"
         const val KEY_MATCH_STYLE = "match_style"
+        const val KEY_HIGH_QUALITY = "export_high_quality"
+        const val KEY_ORIGINAL_PICTURES = "export_original_pictures"
         const val KEY_NEW_MARGINS = "new_note_margins"
         const val KEY_TYPING_FONT = "typing_font"
         const val KEY_NAME_FONT = "name_font"
