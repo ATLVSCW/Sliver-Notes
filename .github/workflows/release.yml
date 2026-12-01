@@ -2,6 +2,7 @@ name: Post a release
 
 # Posts a release when an app file is sent to the release-drop branch.
 # The branch holds this file, one .apk and release.txt
+# (to change the notes of a release already posted, send release.txt with no .apk)
 # (line 1: tag, line 2: title, the rest: the description).
 # After the release is posted, the branch is deleted, so main stays clean.
 
@@ -26,7 +27,15 @@ jobs:
           TAG=$(sed -n 1p release.txt)
           TITLE=$(sed -n 2p release.txt)
           tail -n +3 release.txt > notes.txt
-          gh release create "$TAG" ./*.apk --repo "$GITHUB_REPOSITORY" --target main --title "$TITLE" --notes-file notes.txt
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # Already posted: change its title and description; swap the app file only if one was sent.
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TITLE" --notes-file notes.txt
+            if ls ./*.apk >/dev/null 2>&1; then
+              gh release upload "$TAG" ./*.apk --repo "$GITHUB_REPOSITORY" --clobber
+            fi
+          else
+            gh release create "$TAG" ./*.apk --repo "$GITHUB_REPOSITORY" --target main --title "$TITLE" --notes-file notes.txt
+          fi
       - name: Delete the drop branch
         if: always()
         run: git push origin --delete release-drop
