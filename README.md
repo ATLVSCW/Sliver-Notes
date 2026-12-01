@@ -121,7 +121,7 @@ The Pencil and the Paintbrush are still being worked on. They can be slow on a v
 
 Typing is still being worked on.
 
-Needs Android 13 or newer.
+Needs Android 15 or newer.
 
 ## Getting it
 
