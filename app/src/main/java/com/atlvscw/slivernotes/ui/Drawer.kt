@@ -137,8 +137,16 @@ fun Drawer(c: HomeColors, state: DrawerState, actions: DrawerActions, onClose: (
     // The Page size and style screen for new notes (item 41; the designer).
     var styleOpen by rememberSaveable { mutableStateOf(false) }
     var styleSummary by remember { mutableStateOf(newNoteSummary(com.atlvscw.slivernotes.note.NewNoteLook.current)) }
+    // Export and bake quality (items 35, 36): a small pop-up beside the drawer, lined up with
+    // its row like the App lock question. Each switch is saved the moment it flips.
+    var qualityOpen by remember { mutableStateOf(false) }
+    var qualityRowMid by remember { mutableIntStateOf(0) }
+    var qualityBoxH by remember { mutableIntStateOf(0) }
     // The added fonts, for the Fonts row's second line and the Fonts box (item 86).
     val context = LocalContext.current
+    val exportSettings = remember { com.atlvscw.slivernotes.storage.AppSettings(context) }
+    var highQuality by remember { mutableStateOf(exportSettings.highQuality) }
+    var originalPictures by remember { mutableStateOf(exportSettings.originalPictures) }
     var fontsVersion by remember { mutableIntStateOf(0) }
     var addedFonts by remember { mutableStateOf<List<AddedFont>>(emptyList()) }
     LaunchedEffect(fontsVersion) {
@@ -158,6 +166,7 @@ fun Drawer(c: HomeColors, state: DrawerState, actions: DrawerActions, onClose: (
     BackHandler(enabled = askFolder) { askFolder = false }
     BackHandler(enabled = askReadme) { askReadme = false }
     BackHandler(enabled = askLock) { askLock = false }
+    BackHandler(enabled = qualityOpen) { qualityOpen = false }
 
     Box(
         modifier = Modifier
@@ -233,6 +242,22 @@ fun Drawer(c: HomeColors, state: DrawerState, actions: DrawerActions, onClose: (
                 Heading("Saving", c)
                 SettingRow("Choose folder location", state.folderName, c, chevron = true, onClick = { askFolder = true })
                 SettingRow("Backups", "Up to 30 per note", c, chevron = true, onClick = actions.onBackups)
+                // Export and bake quality (items 35, 36): the small line says what is on.
+                Box(
+                    modifier = Modifier.onGloballyPositioned {
+                        qualityRowMid = (it.positionInRoot().y + it.size.height / 2f).roundToInt()
+                    },
+                ) {
+                    SettingRow(
+                        "Export and bake quality",
+                        (if (highQuality) "600 dots per inch" else "300 dots per inch") +
+                            (if (originalPictures) ", original pictures" else ""),
+                        c,
+                        chevron = true,
+                        lit = qualityOpen,
+                        onClick = { qualityOpen = true },
+                    )
+                }
                 Heading("Privacy", c)
                 // App lock (item 53): the first tap, before any PIN exists, asks first.
                 Box(
@@ -316,6 +341,45 @@ fun Drawer(c: HomeColors, state: DrawerState, actions: DrawerActions, onClose: (
                     askLock = false
                     actions.onAppLock()
                 }, onRight = { askLock = false })
+            }
+        }
+        if (qualityOpen) {
+            // Beside the drawer, level with its row, kept on the screen; a tap off it closes it.
+            GrayBox(
+                "Export and bake quality",
+                c,
+                onDismiss = { qualityOpen = false },
+                width = 440.dp,
+                align = Alignment.TopStart,
+                outerPadding = Modifier
+                    .padding(start = 300.dp)
+                    .offset {
+                        val y = qualityRowMid - screenTop - qualityBoxH / 2
+                        IntOffset(0, y.coerceAtMost(screenH - qualityBoxH).coerceAtLeast(0))
+                    }
+                    .onSizeChanged { qualityBoxH = it.height },
+            ) {
+                QualitySwitch(
+                    "High quality",
+                    if (highQuality) "600 dots per inch" else "300 dots per inch",
+                    "Saves PDFs, pictures and bakes at a higher quality. Files are bigger.",
+                    c,
+                    highQuality,
+                ) {
+                    highQuality = it
+                    exportSettings.highQuality = it
+                }
+                Box(modifier = Modifier.padding(vertical = 10.dp).fillMaxWidth().height(1.dp).background(c.seam))
+                QualitySwitch(
+                    "Original pictures",
+                    null,
+                    "Puts each picture into PDFs and bakes at its full sharpness.",
+                    c,
+                    originalPictures,
+                ) {
+                    originalPictures = it
+                    exportSettings.originalPictures = it
+                }
             }
         }
         if (fontsOpen) {
@@ -454,4 +518,24 @@ private fun SettingSwitch(title: String, sub: String?, c: HomeColors, checked: B
             SliverSwitch(checked, onChange)
         }
     }
+}
+
+/**
+ * One switch of the Export and bake quality pop-up (items 35, 36): plain words on the box's own
+ * background with the switch at the right, and what it does in small words under it.
+ */
+@Composable
+private fun QualitySwitch(title: String, sub: String?, about: String, c: HomeColors, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onChange(!checked) }
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SettingWords(title, sub, c, Modifier.weight(1f))
+        Spacer(Modifier.width(8.dp))
+        SliverSwitch(checked, onChange)
+    }
+    Text(text = about, color = c.sub, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
 }

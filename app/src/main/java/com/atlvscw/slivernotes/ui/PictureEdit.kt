@@ -993,9 +993,11 @@ fun BoxScope.SelectedPicture(
                                     // Near the top or bottom of the screen, the pages scroll (Horizontal: the sides).
                                     val h = if (PageAxis.horizontal) list.size.width else list.size.height
                                     val along = if (PageAxis.horizontal) f.x else f.y
+                                    // 56 dp on the screen at any zoom (these points are the pages' own).
+                                    val zone = edgeZonePx / edit.zoomNow().coerceAtLeast(0.01f)
                                     edit.edgeDir = when {
-                                        along < edgeZonePx -> -1
-                                        along > h - edgeZonePx -> 1
+                                        along < zone -> -1
+                                        along > h - zone -> 1
                                         else -> 0
                                     }
                                 } else {

@@ -906,9 +906,11 @@ private fun StickyBar(
                                 val edge = 56.dp.toPx()
                                 val along = if (PageAxis.horizontal) f.x else f.y
                                 val end = if (PageAxis.horizontal) list.size.width else list.size.height
+                                // 56 dp on the screen at any zoom (these points are the pages' own).
+                                val zone = edge / (host?.zoomNow?.invoke() ?: 1f).coerceAtLeast(0.01f)
                                 host?.edgeDir = when {
-                                    along < edge -> -1
-                                    along > end - edge -> 1
+                                    along < zone -> -1
+                                    along > end - zone -> 1
                                     else -> 0
                                 }
                             }

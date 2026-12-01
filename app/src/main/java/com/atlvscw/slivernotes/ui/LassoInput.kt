@@ -166,7 +166,9 @@ private suspend fun AwaitPointerEventScope.moveSelection(
     down.consume()
     edit.pressing = true
     val slop = viewConfiguration.touchSlop
-    val edgePx = 48.dp.toPx()
+    // The edge band is 48 dp on the screen at any zoom: these points are the pages' own, which
+    // the zoom makes bigger on the screen (the designer: zoomed in, the pages ran off fast).
+    val edgePx = 48.dp.toPx() / edit.zoomNow().coerceAtLeast(0.01f)
     var moved = false
     var at = boxAt
     try {
