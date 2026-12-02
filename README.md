@@ -81,7 +81,7 @@ A Highlighter and a Marker.
 34. **Trash:** nothing is gone for good until you empty it. Restore puts it back where it was.
 35. **Backups:** up to 30 earlier versions of each note, kept inside the note.
 36. **Save as, Share and Print:** PDF and pictures.
-37. **Export and bake quality:** a High quality switch saves PDFs, pictures and bakes at 600 dots per inch instead of 300. Original pictures puts each picture into PDFs and bakes at its full sharpness, cut to its crop.
+37. **Export and bake quality:** a High quality switch saves and prints PDFs, pictures and bakes at 600 dots per inch instead of 300. Original pictures puts each picture into PDFs and bakes at its full sharpness, cut to its crop.
 38. **Import and Open file:** PDFs, even whole books, become pages you can write on, as one note or separate notes.
 39. **Add note to Home screen:** a note's first page as a widget on your Home screen; tap it to open the note.
 
