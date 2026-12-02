@@ -81,16 +81,17 @@ A Highlighter and a Marker.
 34. **Trash:** nothing is gone for good until you empty it. Restore puts it back where it was.
 35. **Backups:** up to 30 earlier versions of each note, kept inside the note.
 36. **Save as, Share and Print:** PDF and pictures.
-37. **Import and Open file:** PDFs, even whole books, become pages you can write on, as one note or separate notes.
-38. **Add note to Home screen:** a note's first page as a widget on your Home screen; tap it to open the note.
+37. **Export and bake quality:** a High quality switch saves PDFs, pictures and bakes at 600 dots per inch instead of 300. Original pictures puts each picture into PDFs and bakes at its full sharpness, cut to its crop.
+38. **Import and Open file:** PDFs, even whole books, become pages you can write on, as one note or separate notes.
+39. **Add note to Home screen:** a note's first page as a widget on your Home screen; tap it to open the note.
 
 ### Other things
 
-39. **Instant save:** every stroke is saved as you go.
-40. **Clean exports:** no names, dates, app name or hidden details in anything you save or share.
-41. **Quiet:** no sounds and no vibration. Only your recordings play.
-42. **Dark mode:** for the app around your pages.
-43. **App lock:** a PIN and your fingerprint keep your notes private; the recent apps preview stays blank.
+40. **Instant save:** every stroke is saved as you go.
+41. **Clean exports:** no names, dates, app name or hidden details in anything you save or share.
+42. **Quiet:** no sounds and no vibration. Only your recordings play.
+43. **Dark mode:** for the app around your pages.
+44. **App lock:** a PIN and your fingerprint keep your notes private; the recent apps preview stays blank.
 
 ## What may come next
 
@@ -99,15 +100,13 @@ A Highlighter and a Marker.
 1. A Textured brush, a second Paintbrush style.
 2. A left hand, right hand switch for the Calligraphy angle.
 3. Share as a Text file and a Markdown file.
-4. Export and bake quality: a High quality switch that makes PDF exports and bakes twice as sharp.
-5. Original pictures in PDFs: a switch that puts each picture into the PDF at its full sharpness, cut to its crop.
 
 ### Possible additions
 
-6. Cut out: remove a picture's background right on the tablet, with no internet, to make stickers.
-7. Save lassoed handwriting as a sticker.
-8. GIFs and animated stickers.
-9. Justify for typed text.
+4. Cut out: remove a picture's background right on the tablet, with no internet, to make stickers.
+5. Save lassoed handwriting as a sticker.
+6. GIFs and animated stickers.
+7. Justify for typed text.
 
 ## Before you install
 
