@@ -120,6 +120,8 @@ The Pencil and the Paintbrush are still being worked on. They can be slow on a v
 
 Typing is still being worked on.
 
+Keeps ready copies of your PDF books on the tablet's storage, up to 4 GB, so they open fast. When that fills up, the copy used longest ago is removed first. Nothing in your notes is lost: that book just takes a moment longer to open the next time. (Release 1 keeps up to 2 GB.)
+
 Needs Android 15 or newer.
 
 ## Getting it
