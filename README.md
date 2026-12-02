@@ -126,7 +126,7 @@ The first time you open it, you choose a folder. Everything you make is kept the
 
 Needs Android 15 or newer.
 
-## Getting it.
+## Getting it
 
 Download the newest app file from Releases and install it on your tablet.
 
