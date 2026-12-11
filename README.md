@@ -38,8 +38,8 @@ A Highlighter and a Marker.
 
 1. **Straighten lines:** turns what you draw into straight lines.
 2. **Keyboard:** type text right on the page.
-3. **Pen:** five pens with pressure, taper, opacity and line styles; Tilt for the Pencil, Paint mixing for the Paintbrush.
-4. **Highlighter:** a highlighter and a marker that stay behind your writing. Save your favorite highlighters with the star. With Adjust thickness to text on, a stroke started on typed words is as thick as their letters.
+3. **Pen:** five pens with pressure, taper, opacity and line styles; Tilt for the Pencil, Paint mixing for the Paintbrush, an L/R switch that turns the Calligraphy nib for a left or right hand.
+4. **Highlighter:** a highlighter and a marker that stay behind your writing. Save your favorite highlighters with the star. With Adjust thickness to text on, a stroke started on typed words is as thick as their letters. With Tint entire page on, a tap colors the whole page with your highlighter color, under any pictures not baked in; a tap with the same color takes it off.
 5. **Eraser:** erase ink with the eraser or the pen's side button.
 6. **Lasso:** circle handwriting to move or change it.
 7. **Width and color:** change ink you already wrote.
@@ -71,11 +71,11 @@ A Highlighter and a Marker.
 
 28. **Zoom:** the zoom pill shows how far in you are; tap it for 100%. At any zoom you can pull the page a little away from the screen's edges, so you can reach every edge while you draw.
 29. **Full screen:** hide the bars, and the navigation bar while you write.
-30. **Read mode:** look through a note without changing anything.
+30. **Read mode:** look through a note without changing anything. The pen moves the pages any way, up, down and sideways, as a finger does.
 
 ### Your notes
 
-31. **Folders:** each with its own color. Notes can have a cover.
+31. **Folders:** each with its own color. A folder's cover can show its name in a title panel: pick a frame, and slide it up or down. Notes can have a cover.
 32. **Stars:** starred notes and folders stay at the top and can't be deleted until unstarred.
 33. **Duplicate and Move:** copy a note or folder, or move it into another folder.
 34. **Trash:** nothing is gone for good until you empty it. Restore puts it back where it was.
@@ -92,21 +92,21 @@ A Highlighter and a Marker.
 42. **Quiet:** no sounds and no vibration. Only your recordings play.
 43. **Dark mode:** for the app around your pages.
 44. **App lock:** a PIN and your fingerprint keep your notes private; the recent apps preview stays blank.
+45. **Pointer apps:** taps and pinches sent by an on-screen pointer app work as a finger does: they zoom the page and move pictures and sticky notes.
 
 ## What may come next
 
 ### Planned
 
 1. A Textured brush, a second Paintbrush style.
-2. A left hand, right hand switch for the Calligraphy angle.
-3. Share as a Text file and a Markdown file.
+2. Share as a Text file and a Markdown file.
 
 ### Possible additions
 
-4. Cut out: remove a picture's background right on the tablet, with no internet, to make stickers.
-5. Save lassoed handwriting as a sticker.
-6. GIFs and animated stickers.
-7. Justify for typed text.
+3. Cut out: remove a picture's background right on the tablet, with no internet, to make stickers.
+4. Save lassoed handwriting as a sticker.
+5. GIFs and animated stickers.
+6. Justify for typed text.
 
 ## Before you install
 
