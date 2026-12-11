@@ -49,7 +49,7 @@ object NoteIO {
         File(workingRoot(context), NoteFormat.sha256(uri.toString().toByteArray()).take(32))
 
     /**
-     * Keeps the cache's copies of imported PDFs under 2 GB, removing the ones used longest ago
+     * Keeps the cache's copies of imported PDFs under 4 GB, removing the ones used longest ago
      * first and never an open note's (the designer; [PdfAssets.trim]). Runs on the note thread.
      */
     fun trimPdfCache(context: Context) {
@@ -925,6 +925,21 @@ class NoteSession private constructor(
         if (readOnly) return@withContext false
         val entry = manifest.pages().firstOrNull { it.optString("id") == pageId } ?: return@withContext false
         entry.put("bookmarked", on)
+        writeAtomic(File(workDir, NoteFormat.MANIFEST_ENTRY), manifest.toBytes())
+        dirty = true
+        changedSinceBackup = true
+        publishPages()
+        true
+    }
+
+    /**
+     * The page's tint ("Tint entire page", the designer): [tint] is the Highlighter's color with
+     * its see-through amount, or 0 to take the tint off. Saved at once.
+     */
+    suspend fun setTint(pageId: String, tint: Int): Boolean = withContext(NoteIO.dispatcher) {
+        if (readOnly) return@withContext false
+        val entry = manifest.pages().firstOrNull { it.optString("id") == pageId } ?: return@withContext false
+        if (tint == 0) entry.remove("tint") else entry.put("tint", String.format("#%08X", tint))
         writeAtomic(File(workDir, NoteFormat.MANIFEST_ENTRY), manifest.toBytes())
         dirty = true
         changedSinceBackup = true

@@ -352,7 +352,8 @@ fun Modifier.lassoTapOff(edit: LassoEdit?, listState: LazyListState, session: No
     if (edit == null) this else pointerInput(edit) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
-            if (down.type != PointerType.Touch || down.isConsumed) return@awaitEachGesture
+            // A touch of no known kind (another app's pointer) counts as a finger (item 582).
+            if ((down.type != PointerType.Touch && down.type != PointerType.Unknown) || down.isConsumed) return@awaitEachGesture
             val sel = edit.selected ?: return@awaitEachGesture
             val slop = viewConfiguration.touchSlop
             while (true) {

@@ -1340,6 +1340,9 @@ fun NoteScreen(
                     pasteHold = { type ->
                         !readMode && !s.readOnly && when (type) {
                             PointerType.Touch -> !finger
+                            // A touch of no known kind (another app's pointer) never draws,
+                            // so it holds for Paste as a finger does (item 582).
+                            PointerType.Unknown -> true
                             PointerType.Stylus -> tool == NoteTool.Keyboard
                             else -> false
                         }
@@ -1420,7 +1423,7 @@ fun NoteScreen(
                     }
                     // The scroll bar (item 112): not with Page lock on either, the page cannot move.
                     // Horizontal (item 93): along the bottom.
-                    if (s.horizontal) NoteScrollBarAcross(zoom, s, pagesVersion) else NoteScrollBar(zoom, s, pagesVersion)
+                    if (s.horizontal) NoteScrollBarAcross(zoom, s, pagesVersion, dark) else NoteScrollBar(zoom, s, pagesVersion, dark)
                 }
             }
             }
@@ -2559,6 +2562,7 @@ private fun Pages(
     if (pages.isEmpty()) return
     val latestSetup = rememberUpdatedState(setup)
     val latestLocked = rememberUpdatedState(locked)
+    val latestCanAddPage = rememberUpdatedState(canAddPage)
     val context = LocalContext.current
     val ptPerDp = remember { Pens.ptPerDp(context).also { com.atlvscw.slivernotes.note.InkShapes.ptPerDp = it } }
     val live = remember(session) { LiveInk() }
@@ -2631,6 +2635,9 @@ private fun Pages(
                 scope = zoomScope,
                 fling = inkFling,
                 taken = { t -> pictures != null && (pictures.touchedAt == t || pictures.stickies.touchedAt == t) },
+                // Read mode or a read-only note: the pen pulls the pages any way (item 516). So it
+                // does with no tool picked, where the pen writes nothing either (item 550).
+                penPans = { !latestCanAddPage.value || (!latestSetup.value.holdsPen && !latestTypeOn.value) },
             ) { snap ->
                 zoomScope.launch {
                     if (snap) zoom.glideTo(1f)
@@ -3157,6 +3164,8 @@ private fun Pages(
                     widthColorEdit = widthColor,
                     pictureEdit = pictures,
                     laserTaken = { t -> laser != null && laser.touchedAt == t },
+                    // The pages are read again, as after a page is added.
+                    onTinted = onPageAdded,
                 ),
         ) {
             // A flick's top speed, the same on the screen below 100% as at 100% (the designer:
@@ -3197,6 +3206,9 @@ private fun Pages(
                             val c = latestSetup.value
                             canAddPage && when (type) {
                                 PointerType.Touch -> !c.fingerDraws
+                                // A touch of no known kind never draws: it picks and moves
+                                // a picture as a finger does (item 582).
+                                PointerType.Unknown -> true
                                 PointerType.Stylus -> !c.holdsPen
                                 else -> false
                             }
@@ -3414,6 +3426,8 @@ private fun PageView(
                         )
                     }
                 }
+                // The page's tint: over the page and its PDF, under its pictures.
+                PagePainter.tint(it.nativeCanvas, look, scale)
                 // Read here so a stroke added onto the same picture draws the page again.
                 InkPages.version(session.inkKey, page.id)
                 // Pictures sit on the page, under all ink and typing, over a PDF page's content
@@ -3520,10 +3534,11 @@ private fun PageView(
                 modifier = Modifier.align(Alignment.Center),
             )
         }
-        // Item 88.9: a small, faint page number, not part of the page.
+        // Item 88.9: a small page number, not part of the page. The color of the top bar's
+        // icons (the designer, item 518); on a dark page, the icons' dark mode color.
         Text(
             text = "page ${index + 1}",
-            color = Color(look.lineColor),
+            color = if (hardToSee(SliverColors.InkLight, Color(look.pageColor))) SliverColors.InkDark else SliverColors.InkLight,
             fontSize = 11.sp,
             modifier = Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 8.dp),
         )

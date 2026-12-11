@@ -228,7 +228,7 @@ class MainActivity : ComponentActivity() {
         // The crash catcher (the designer): a crash saves its error text for the next launch.
         CrashLog.install(this)
         crashText = CrashLog.read(this)
-        // The cache's PDF copies are brought under 2 GB, oldest used first (the designer).
+        // The cache's PDF copies are brought under 4 GB, oldest used first (the designer).
         com.atlvscw.slivernotes.note.NoteIO.trimPdfCache(applicationContext)
         // The size of a dp on the page, for pen shapes with a length in dp (the Fountain's taper).
         com.atlvscw.slivernotes.note.InkShapes.ptPerDp = com.atlvscw.slivernotes.note.Pens.ptPerDp(this)
@@ -327,6 +327,7 @@ class MainActivity : ComponentActivity() {
                 buttonText = stringResource(R.string.open_files),
                 darkMode = dark,
                 onOpenFiles = { pickFolder.launch(null) },
+                note = stringResource(R.string.first_launch_note),
             )
             FolderState.Missing -> FolderPopup(
                 title = stringResource(R.string.reselect_folder_title),

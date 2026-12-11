@@ -83,8 +83,9 @@ object NoteExport {
                         val sha = look.pdf
                         val page = InkPages.page(session.inkKey, info.id) ?: session.readPage(info.id)
                         var copied = false
-                        if (sha != null && page != null && page.itemsCount == 0) {
-                            // Nothing on it: the PDF's own page goes out as it is.
+                        if (sha != null && page != null && page.itemsCount == 0 && look.tint == 0) {
+                            // Nothing on it: the PDF's own page goes out as it is. A tinted page
+                            // is drawn instead, so its tint goes out with it (item 587).
                             val source = sources.getOrPut(sha) {
                                 try {
                                     session.pdfFile(sha)?.let { PDDocument.load(it, memory()) }
@@ -667,6 +668,8 @@ object NoteExport {
                 photo = true
             }
         }
+        // The page's tint: over the page and its PDF, under its pictures.
+        PagePainter.tint(canvas, look, scale)
         // The page header, as on the page, on pages with nothing else too.
         val number = session.pages.indexOfFirst { it.id == info.id } + 1
         if (number > 0 && session.pageSetup.header) {

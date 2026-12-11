@@ -12,7 +12,7 @@ object SliverColors {
     val SliverPurple = Color(0xFF4700B5)
 
     /** Bright violet, only where something must stand out. */
-    val BrightViolet = Color(0xFF7F00FF)
+    val BrightViolet = Color(0xFF7319FF)
 
     /** Words and icons in the home screens' boxes, light mode. */
     val Graphite = Color(0xFF2A2B31)

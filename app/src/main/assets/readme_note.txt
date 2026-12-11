@@ -11,8 +11,8 @@ It has no internet access at all. Nothing leaves your tablet.
 
 1. **Straighten lines:** turns what you draw into straight lines.
 2. **Keyboard:** type text right on the page.
-3. **Pen:** five pens with pressure, taper, opacity and line styles; Tilt for the Pencil, Paint mixing for the Paintbrush.
-4. **Highlighter:** a highlighter and a marker that stay behind your writing. Save your favorite highlighters with the star. With Adjust thickness to text on, a stroke started on typed words is as thick as their letters.
+3. **Pen:** five pens with pressure, taper, opacity and line styles; Tilt for the Pencil, Paint mixing for the Paintbrush, an L/R switch that turns the Calligraphy nib for a left or right hand.
+4. **Highlighter:** a highlighter and a marker that stay behind your writing. Save your favorite highlighters with the star. With Adjust thickness to text on, a stroke started on typed words is as thick as their letters. With Tint entire page on, a tap colors the whole page with your highlighter color, under any pictures not baked in; a tap with the same color takes it off.
 5. **Eraser:** erase ink with the eraser or the pen's side button.
 6. **Lasso:** circle handwriting to move or change it (item 17).
 7. **Width and color:** change ink you already wrote.
@@ -44,16 +44,16 @@ It has no internet access at all. Nothing leaves your tablet.
 
 28. **Zoom:** the zoom pill shows how far in you are; tap it for 100%. At any zoom you can pull the page a little away from the screen's edges, so you can reach every edge while you draw.
 29. **Full screen:** hide the bars, and the navigation bar while you write.
-30. **Read mode:** look through a note without changing anything.
+30. **Read mode:** look through a note without changing anything. The pen moves the pages any way, up, down and sideways, as a finger does. It does the same when no tool is picked.
 
 ## Your notes
 
-31. **Folders:** each with its own color. Notes can have a cover.
+31. **Folders:** each with its own color. A folder's cover can show its name in a title panel: pick a frame, and slide it up or down. Notes can have a cover.
 32. **Stars:** starred notes and folders stay at the top and can't be deleted until unstarred.
 33. **Duplicate and Move:** copy a note or folder, or move it into another folder.
 34. **Trash:** nothing is gone for good until you empty it. Restore puts it back where it was.
 35. **Backups:** up to 30 earlier versions of each note, kept inside the note.
-36. **Save as, Share and Print:** PDF, pictures, text file or Markdown file. Export and bake quality, in the home screen menu, has two switches: High quality saves PDFs, pictures and bakes at 600 dots per inch, and Original pictures puts each picture into PDFs and bakes at its full sharpness.
+36. **Save as, Share and Print:** PDF and pictures. Export and bake quality, in the home screen menu, has two switches: High quality saves and prints PDFs, pictures and bakes at 600 dots per inch, and Original pictures puts each picture into PDFs and bakes at its full sharpness.
 37. **Import and Open file:** PDFs, even whole books, become pages you can write on, as one note or separate notes.
 38. **Add note to Home screen:** a note's first page as a widget on your Home screen; tap it to open the note.
 
@@ -64,8 +64,10 @@ It has no internet access at all. Nothing leaves your tablet.
 41. **Quiet:** no sounds and no vibration. Only your recordings play.
 42. **Dark mode:** for the app around your pages.
 43. **App lock:** a PIN and your fingerprint keep your notes private; the recent apps preview stays blank.
+44. **Your folder:** everything you make is kept in the folder you chose the first time you opened the app: notes, folders, Trash, templates and stickers. That makes backing up easy: copy the one folder to your backup drive or computer, and everything comes with it. If that folder is deleted, all of it is gone, Trash too.
+45. **Pointer apps:** taps and pinches sent by an on-screen pointer app work as a finger does: they zoom the page and move pictures and sticky notes.
 
 ## About
 
-44. **License:** free to use, share and change, but not to sell, under the PolyForm Noncommercial License 1.0.0.
-45. **Built with:** AndroidX and Jetpack Compose, PdfBox-Android and Material Design Icons (Apache License 2.0), and Protocol Buffers (BSD License).
+46. **License:** free to use, share and change, but not to sell, under the PolyForm Noncommercial License 1.0.0.
+47. **Built with:** AndroidX and Jetpack Compose, PdfBox-Android and Material Design Icons (Apache License 2.0), and Protocol Buffers (BSD License).

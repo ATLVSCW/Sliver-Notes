@@ -55,6 +55,7 @@ message Stroke {
   uint32 taper = 18;             // Paintbrush Smooth only: the Taper slider's step, 1 (longest point) to 5 (even, round ends), when the stroke was drawn (the designer)
   repeated ErasePath erased = 15; // Pencil and Paintbrush only: where the area eraser went over this stroke (the designer)
   BrushMix mix = 19;             // Paintbrush Smooth only, drawn with Paint mixing on: the colors the brush picked up along the stroke (the designer). Absent when it picked up none
+  bool left_hand = 20;           // Calligraphy only: drawn with the L/R switch on L, the nib mirrored for a left hand (item 18.1). Unset is the right hand nib
 }
 
 // What a Smooth Paintbrush stroke drawn with Paint mixing on picked up (item 18.3.4; the designer).

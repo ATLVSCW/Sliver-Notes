@@ -2024,13 +2024,13 @@ private val HANDLE_RADIUS = 11.dp
 private const val HANDLE_MS = 4000L
 
 /** The cursor's color: bright violet, as on sheet 25. */
-private const val CURSOR_COLOR = 0xFF7F00FF.toInt()
+private const val CURSOR_COLOR = 0xFF7319FF.toInt()
 
 /** How long the cursor bar stays on, and off, as it blinks. */
 private const val CURSOR_BLINK_MS = 500L
 
 /** The color behind selected words: bright violet, see-through. */
-private const val SELECTION_COLOR = 0x557F00FF
+private const val SELECTION_COLOR = 0x557319FF
 
 /** What the hidden typing box remembers between updates. */
 private class BoxState {

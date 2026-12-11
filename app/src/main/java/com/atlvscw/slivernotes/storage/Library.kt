@@ -33,6 +33,8 @@ data class FolderItem(
     val panel: String? = null,
     /** The title panel's fill color; null is line work only. */
     val panelFill: Int? = null,
+    /** Where the name and its title panel sit, as a part of the cover's height; null is the middle (item 25). */
+    val nameY: Float? = null,
 )
 
 /**
@@ -140,7 +142,7 @@ object Library {
     /** The Custom tab's templates' files (the designer). Never shown on the home or folder screens. */
     const val TEMPLATES_FOLDER = "Sliver Templates"
 
-    private data class Child(val docId: String, val name: String, val mime: String, val modified: Long)
+    private data class Child(val docId: String, val name: String, val mime: String, val modified: Long, val size: Long = -1L)
 
     fun rootDocId(tree: Uri): String = DocumentsContract.getTreeDocumentId(tree)
 
@@ -178,9 +180,17 @@ object Library {
                     java.util.concurrent.Callable { folderItem(context, tree, child.docId, child.name) },
                 )
             } else if (child.name.endsWith(NOTE_EXTENSION, ignoreCase = true)) {
-                noteReads += readers.submit(
-                    java.util.concurrent.Callable { noteItem(context, tree, child.docId, child.name, child.modified) },
-                )
+                // A note whose file has not changed since its tile was last read is not read again.
+                val kept = keptTile(child)
+                noteReads += if (kept != null) {
+                    java.util.concurrent.CompletableFuture.completedFuture(kept)
+                } else {
+                    readers.submit(
+                        java.util.concurrent.Callable {
+                            noteItem(context, tree, child.docId, child.name, child.modified).also { keepTile(child, it) }
+                        },
+                    )
+                }
             }
         }
         val folders = folderReads.map { taken(it) }
@@ -194,6 +204,37 @@ object Library {
             folders = folders.sortedWith(compareBy<FolderItem> { !it.starred }.then(folderOrder)),
             notes = notes.sortedWith(compareBy<NoteItem> { !it.starred }.then(noteOrder)),
         )
+    }
+
+    // ---- Note tiles kept between listings (item 567) ----
+    //
+    // Listing a folder read every note in it again, and built its first page's ink again, after
+    // every tap that changed anything (a star, a delete, a new folder). A note's tile is now
+    // kept as it was read, with its file's last changed time and size. While both are the same
+    // the kept tile is given back as it is: nothing is read, and the tile's ink, already worked
+    // out, is not worked out again. A file that changed in any way is read as before.
+
+    private class KeptTile(val name: String, val modified: Long, val size: Long, val item: NoteItem)
+
+    /** The kept tiles by the note's file, up to 64 MB of their pictures; the longest unused go first. */
+    private val keptTiles = object : android.util.LruCache<String, KeptTile>(64 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: KeptTile): Int {
+            val it = value.item
+            return 16 * 1024 + (it.thumb?.byteCount ?: 0) + (it.cover?.image?.byteCount ?: 0) + (it.ink?.size ?: 0) * 2048
+        }
+    }
+
+    /** The tile kept for this note's file, when the file is as it was then; null to read it. */
+    private fun keptTile(child: Child): NoteItem? {
+        if (child.modified == 0L || child.size < 0L) return null
+        val kept = keptTiles.get(child.docId) ?: return null
+        return if (kept.name == child.name && kept.modified == child.modified && kept.size == child.size) kept.item else null
+    }
+
+    /** Keeps a tile just read. Not one whose file could not be read, or whose time or size is not known. */
+    private fun keepTile(child: Child, item: NoteItem) {
+        if (child.modified == 0L || child.size < 0L || item.firstPage == null) return
+        keptTiles.put(child.docId, KeptTile(child.name, child.modified, child.size, item))
     }
 
     /**
@@ -241,6 +282,7 @@ object Library {
             nameColor = values.nameColor,
             panel = values.panel,
             panelFill = values.panelFill,
+            nameY = values.nameY,
         )
     }
 
@@ -395,6 +437,7 @@ object Library {
             Document.COLUMN_DISPLAY_NAME,
             Document.COLUMN_MIME_TYPE,
             Document.COLUMN_LAST_MODIFIED,
+            Document.COLUMN_SIZE,
         )
         val result = mutableListOf<Child>()
         try {
@@ -405,6 +448,7 @@ object Library {
                         name = c.getString(1) ?: "",
                         mime = c.getString(2) ?: "",
                         modified = if (c.isNull(3)) 0L else c.getLong(3),
+                        size = if (c.isNull(4)) -1L else c.getLong(4),
                     )
                 }
             }

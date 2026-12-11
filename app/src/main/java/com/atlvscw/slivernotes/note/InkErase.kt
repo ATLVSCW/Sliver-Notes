@@ -338,7 +338,7 @@ object InkErase {
                 val py = ys[j]
                 val r = if (halves != null) radius + halves[j] else reach
                 val hit = if (nibbed && halves != null) {
-                    nibNear(px, py, halves[j], path, radius, pb, step)
+                    nibNear(px, py, halves[j], path, radius, pb, step, s.leftHand)
                 } else {
                     px >= pb[0] - r && px <= pb[2] + r && py >= pb[1] - r && py <= pb[3] + r &&
                         nearPath(px, py, path, r)
@@ -728,14 +728,14 @@ object InkErase {
      * The nib is a thin slab [half] x 2 long at 45 degrees; it is tested at spots along its
      * length close enough together that the eraser cannot pass between two of them.
      */
-    private fun nibNear(px: Float, py: Float, half: Float, path: FloatArray, radius: Float, pb: FloatArray, step: Float): Boolean {
+    private fun nibNear(px: Float, py: Float, half: Float, path: FloatArray, radius: Float, pb: FloatArray, step: Float, left: Boolean): Boolean {
         val r = radius + CalligraphyInk.thick(half, InkShapes.ptPerDp)
         val far = r + half
         if (px < pb[0] - far || px > pb[2] + far || py < pb[1] - far || py > pb[3] + far) return false
         val k = max(1, ceil(half * 2f / max(radius, step)).toInt())
         for (q in 0..k) {
             val t = -half + half * 2f * q / k
-            if (nearPath(px + CalligraphyInk.UX * t, py + CalligraphyInk.UY * t, path, r)) return true
+            if (nearPath(px + (if (left) -CalligraphyInk.UX else CalligraphyInk.UX) * t, py + CalligraphyInk.UY * t, path, r)) return true
         }
         return false
     }
@@ -879,6 +879,8 @@ object InkErase {
             .setStraightened(old.straightened)
         // The line style (the Ballpoint's); solid is left unset.
         if (style != 0) b.setStyleValue(style)
+        // Calligraphy: a piece keeps the hand its stroke was drawn with.
+        if (old.leftHand) b.setLeftHand(true)
         var lastX = 0
         var lastY = 0
         var x0 = Float.MAX_VALUE

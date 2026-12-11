@@ -76,6 +76,7 @@ private val PanelFill = Color(0xFF2C2D36)
 private val PanelWords = Color(0xFFEDEDF3)
 private val PanelAccent = Color(0xFF4700B5)
 private val PanelDim = Color(0xFF8E90A2)
+private val BookmarkMint = Color(0xFF30FFC4)
 private val DotsFill = Color(0xCC565970)
 private val AddDash = Color(0xFF74778C)
 
@@ -601,7 +602,7 @@ private fun PickCircle(on: Boolean, onThumb: Boolean, modifier: Modifier = Modif
     }
 }
 
-private val PickViolet = Color(0xFF7F00FF)
+private val PickViolet = Color(0xFF7319FF)
 
 private const val ADD_KEY = "add-page-tile"
 
@@ -685,15 +686,17 @@ fun PageThumb(
                 } else {
                     // Until its picture is ready: the bare page.
                     PagePainter.draw(c, look, size.width / look.width)
+                    PagePainter.tint(c, look, size.width / look.width)
                 }
             }
         }
         if (buttons) {
-            // The bookmark ribbon at the top right (88.5): filled #4700B5 when the page is bookmarked.
+            // The bookmark ribbon at the top right (88.5): filled mint #30FFC4 when the page is bookmarked,
+            // so it shows on dark pages and photos (item 520).
             Icon(
                 if (page.bookmarked) SliverIcons.Bookmark else SliverIcons.BookmarkOutline,
                 contentDescription = null,
-                tint = if (page.bookmarked) PanelAccent else PanelDim,
+                tint = if (page.bookmarked) BookmarkMint else PanelDim,
                 modifier = Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 2.dp).size(18.dp),
             )
             if (selecting) {

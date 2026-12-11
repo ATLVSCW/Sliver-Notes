@@ -55,7 +55,7 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 private val LassoPurple = Color(0xFF4700B5)
-private val LassoViolet = Color(0xFF7F00FF)
+private val LassoViolet = Color(0xFF7319FF)
 private val LassoEmerald = Color(0xFF00A86B)
 private val MenuFill = Color(0xFF2C2D36)
 private val MenuWords = Color(0xFFEDEDF3)

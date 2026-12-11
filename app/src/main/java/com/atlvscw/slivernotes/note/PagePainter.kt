@@ -68,6 +68,22 @@ object PagePainter {
         }
     }
 
+    private val tintPaint = Paint().apply { blendMode = android.graphics.BlendMode.MULTIPLY }
+
+    /**
+     * The page's tint ("Tint entire page", the designer), over what the canvas holds: the page
+     * and, on a PDF page, its PDF. Multiplied with them as the Highlighter's ink is, so dark print
+     * stays dark and white becomes the tint's color. Drawn before the page's pictures, so they
+     * keep their own colors. Nothing when the page has no tint.
+     */
+    fun tint(canvas: Canvas, look: PageLook, scale: Float) {
+        if (look.tint == 0) return
+        synchronized(this) {
+            tintPaint.color = look.tint
+            canvas.drawRect(0f, 0f, look.width * scale, look.height * scale, tintPaint)
+        }
+    }
+
     /** One template's pattern (item 42, Note style; the designer), in u from the page's top left. */
     private fun spacingOf(template: String): Float = when (template) {
         "lined_narrow", "grid_narrow" -> 16.2f

@@ -56,7 +56,7 @@ private val BarWords = Color(0xFFEDEDF3)
 private val BarSub = Color(0xFFA9AABB)
 private val BarPicked = Color(0xFF43444F)
 private val BarEmpty = Color(0xFF5A5B66)
-private val BarViolet = Color(0xFF7F00FF)
+private val BarViolet = Color(0xFF7319FF)
 
 /**
  * The question the bar is asking, if any ("Add to favorites?" and so on), and where its box is,

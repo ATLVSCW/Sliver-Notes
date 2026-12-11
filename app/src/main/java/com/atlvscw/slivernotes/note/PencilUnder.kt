@@ -141,6 +141,19 @@ class DashBits private constructor(val xs: FloatArray, val ys: FloatArray, val s
     }
 }
 
+/**
+ * Something on the page that [UnderField] goes through in the page's order: an earlier Pencil
+ * stroke ([UnderStroke]) or a Paintbrush stroke that lies over Pencil ([UnderPaint], item 560).
+ */
+sealed interface UnderLayer {
+    val left: Float
+    val top: Float
+    val right: Float
+    val bottom: Float
+    /** The saved stroke this was read from, to tell when the stroke has been changed since. */
+    val from: Stroke
+}
+
 /** One earlier Pencil stroke, as [UnderField] needs it: its points, its reach, and its box. */
 class UnderStroke private constructor(
     val xs: FloatArray,
@@ -155,10 +168,10 @@ class UnderStroke private constructor(
     val line: FloatArray,
     /** How far along the stroke each point is, in points. */
     val len: FloatArray,
-    val left: Float,
-    val top: Float,
-    val right: Float,
-    val bottom: Float,
+    override val left: Float,
+    override val top: Float,
+    override val right: Float,
+    override val bottom: Float,
     /**
      * The area eraser's passes over the stroke ([PencilStroke.erased]): each is the eraser's
      * radius, then x, y pairs, in points. What was erased is no longer under a new stroke
@@ -166,12 +179,12 @@ class UnderStroke private constructor(
      */
     val erased: List<FloatArray>?,
     /** The saved stroke this was read from, to tell when the stroke has been changed since. */
-    val from: Stroke,
+    override val from: Stroke,
     /** True where no line runs to a point from the one before: the start of a dash or dot. Null on a whole line. */
     val gap: BooleanArray?,
     /** The points in a dp this was read with; the dashes' lengths go by it. */
     val ptPerDp: Float,
-) {
+) : UnderLayer {
 
     /**
      * Takes the erased parts out of this stroke's count [ca] for the block of spots starting at
@@ -274,14 +287,155 @@ class UnderStroke private constructor(
 }
 
 /**
+ * A Paintbrush stroke, as [UnderField] needs it (item 560). The designer: "Pencil on top of
+ * pencil gets darker. Pencil with paint on top of it and then new pencil doesn't get darker
+ * because of the bottom layer of pencil." Where paint covers a spot, the Pencil laid there before
+ * the paint no longer counts; Pencil laid after it counts as always. Where the paint itself was
+ * erased, the Pencil under it counts again.
+ */
+class UnderPaint private constructor(
+    private val xs: FloatArray,
+    private val ys: FloatArray,
+    private val n: Int,
+    /** Half the paint's width, in points. */
+    private val half: Float,
+    override val left: Float,
+    override val top: Float,
+    override val right: Float,
+    override val bottom: Float,
+    /** The area eraser's passes over the paint: the radius, then x, y pairs, in points. */
+    private val erased: List<FloatArray>?,
+    override val from: Stroke,
+) : UnderLayer {
+
+    /**
+     * Marks in [mask] the spots of the block starting at spot ([x0], [y0]) whose middle the paint
+     * covers, less what was erased of it. True when it marked any.
+     */
+    fun cover(mask: ByteArray, x0: Int, y0: Int, block: Int, cell: Float): Boolean {
+        java.util.Arrays.fill(mask, 0.toByte())
+        var any = false
+        val r = half / cell
+        val pieces = if (n == 1) 1 else n - 1
+        for (k in 0 until pieces) {
+            val ax = xs[k] / cell - x0
+            val ay = ys[k] / cell - y0
+            val bx = (if (n == 1) xs[0] else xs[k + 1]) / cell - x0
+            val by = (if (n == 1) ys[0] else ys[k + 1]) / cell - y0
+            val xa = max(0, floor(min(ax, bx) - r).toInt())
+            val xb = min(block - 1, ceil(max(ax, bx) + r).toInt())
+            val ya = max(0, floor(min(ay, by) - r).toInt())
+            val yb = min(block - 1, ceil(max(ay, by) + r).toInt())
+            if (xa > xb || ya > yb) continue
+            val dx = bx - ax
+            val dy = by - ay
+            val len2 = dx * dx + dy * dy
+            for (yy in ya..yb) for (xx in xa..xb) {
+                val px = xx + 0.5f
+                val py = yy + 0.5f
+                val f = if (len2 == 0f) 0f else (((px - ax) * dx + (py - ay) * dy) / len2).coerceIn(0f, 1f)
+                if (hypot(px - (ax + dx * f), py - (ay + dy * f)) <= r) {
+                    mask[yy * block + xx] = 1
+                    any = true
+                }
+            }
+        }
+        if (!any) return false
+        // What was erased of the paint is no longer over the Pencil (the same sums as UnderStroke.clearErased).
+        val passes = erased ?: return true
+        for (pass in passes) {
+            val points = (pass.size - 1) / 2
+            if (points < 1) continue
+            val er = pass[0] / cell
+            var k = 0
+            while (k < points) {
+                val last = k == points - 1
+                if (last && points > 1) break
+                val ax = pass[1 + 2 * k] / cell - x0
+                val ay = pass[2 + 2 * k] / cell - y0
+                val bx = if (last) ax else pass[3 + 2 * k] / cell - x0
+                val by = if (last) ay else pass[4 + 2 * k] / cell - y0
+                val xa = max(0, floor(min(ax, bx) - er).toInt())
+                val xb = min(block - 1, ceil(max(ax, bx) + er).toInt())
+                val ya = max(0, floor(min(ay, by) - er).toInt())
+                val yb = min(block - 1, ceil(max(ay, by) + er).toInt())
+                val dx = bx - ax
+                val dy = by - ay
+                val len2 = dx * dx + dy * dy
+                for (yy in ya..yb) for (xx in xa..xb) {
+                    val px = xx + 0.5f
+                    val py = yy + 0.5f
+                    val f = if (len2 == 0f) 0f else (((px - ax) * dx + (py - ay) * dy) / len2).coerceIn(0f, 1f)
+                    if (hypot(px - (ax + dx * f), py - (ay + dy * f)) <= er) mask[yy * block + xx] = 0
+                }
+                k++
+            }
+        }
+        return true
+    }
+
+    companion object {
+        /** Null for a stroke with no points. */
+        fun of(s: Stroke): UnderPaint? {
+            val ps = PencilStroke.of(s) ?: return null
+            if (ps.size < 1) return null
+            val half = ps.width / 2f
+            var x0 = Float.MAX_VALUE
+            var y0 = Float.MAX_VALUE
+            var x1 = -Float.MAX_VALUE
+            var y1 = -Float.MAX_VALUE
+            for (i in 0 until ps.size) {
+                x0 = min(x0, ps.xs[i] - half)
+                y0 = min(y0, ps.ys[i] - half)
+                x1 = max(x1, ps.xs[i] + half)
+                y1 = max(y1, ps.ys[i] + half)
+            }
+            return UnderPaint(ps.xs, ps.ys, ps.size, half, x0, y0, x1, y1, ps.erased, s)
+        }
+    }
+}
+
+/**
  * What the stroke being written has under it: the page's Pencil strokes as they were when the pen
  * came down. Worked out a block of spots at a time, only where it is asked for, and kept. Safe to
  * ask from any thread.
+ *
+ * [kept] is the field of the stroke before on the same page, in the same color (item 559): its
+ * blocks are taken over, all but those a stroke added, changed or taken away since could reach,
+ * so a new stroke works out only what really changed and not the whole page again.
  */
-class UnderField(private val strokes: List<UnderStroke>) : PencilUnder {
+class UnderField(private val strokes: List<UnderLayer>, kept: UnderField? = null) : PencilUnder {
     private val blocks = HashMap<Long, ByteArray>()
 
+    init {
+        if (kept != null) carry(kept)
+    }
+
     override val cell: Float get() = CELL
+
+    /** Takes over [old]'s blocks that nothing changed since could reach (item 559). */
+    private fun carry(old: UnderField) {
+        val was = java.util.IdentityHashMap<Stroke, Boolean>()
+        for (s in old.strokes) was[s.from] = true
+        val now = java.util.IdentityHashMap<Stroke, Boolean>()
+        for (s in strokes) now[s.from] = true
+        // The strokes both have must still lie in the same order; if not, nothing is taken over.
+        val a = old.strokes.filter { now.containsKey(it.from) }
+        val b = strokes.filter { was.containsKey(it.from) }
+        if (a.size != b.size) return
+        for (i in a.indices) if (a[i].from !== b[i].from) return
+        val changed = old.strokes.filter { !now.containsKey(it.from) } + strokes.filter { !was.containsKey(it.from) }
+        val have = synchronized(old.blocks) { HashMap(old.blocks) }
+        for ((k, v) in have) {
+            val l = k.toInt() * BLOCK * CELL
+            val t = (k shr 32).toInt() * BLOCK * CELL
+            val r = l + BLOCK * CELL
+            val b2 = t + BLOCK * CELL
+            // The same test [make] uses to pass a stroke over for a block.
+            if (changed.any { !(it.right < l || it.left > r || it.bottom < t || it.top > b2) }) continue
+            blocks[k] = v
+        }
+    }
 
     override fun at(cx: Int, cy: Int): Int {
         val bx = Math.floorDiv(cx, BLOCK)
@@ -316,8 +470,19 @@ class UnderField(private val strokes: List<UnderStroke>) : PencilUnder {
         // Which way the pencil was going when a spot last counted a pass ([PencilInk.prepare]).
         var wentX: FloatArray? = null
         var wentY: FloatArray? = null
-        for (s in strokes) {
-            if (s.right < l || s.left > r || s.bottom < t || s.top > b) continue
+        var paint: ByteArray? = null
+        for (layer in strokes) {
+            if (layer.right < l || layer.left > r || layer.bottom < t || layer.top > b) continue
+            if (layer is UnderPaint) {
+                // Paint over the Pencil laid so far: those spots no longer count (item 560).
+                val o = out ?: continue
+                val m = paint ?: ByteArray(BLOCK * BLOCK).also { paint = it }
+                if (layer.cover(m, x0, y0, BLOCK, CELL)) {
+                    for (q in 0 until BLOCK * BLOCK) if (m[q] != 0.toByte()) o[q] = 0
+                }
+                continue
+            }
+            val s = layer as UnderStroke
             var touched = false
             for (i in 1 until s.n) {
                 if (s.gap != null && s.gap[i]) continue
@@ -412,9 +577,16 @@ class UnderField(private val strokes: List<UnderStroke>) : PencilUnder {
      * The record for a stroke whose ink lies inside the box ([l], [t], [r], [b]) in points: every
      * spot the stroke can read, cut down to the part that is not empty. Null when nothing was
      * under the stroke.
+     *
+     * With the stroke's own points ([xs], [ys], the first [n]) and how far its ink reaches past
+     * them ([reach], in points), only the blocks the ink can be in are read: the stroke never
+     * reads the rest of the box, and a long or slanted stroke's box is mostly that rest.
      */
-    fun bake(l: Float, t: Float, r: Float, b: Float): UnderGrid? {
-        if (strokes.isEmpty()) return null
+    fun bake(
+        l: Float, t: Float, r: Float, b: Float,
+        xs: FloatArray? = null, ys: FloatArray? = null, n: Int = 0, reach: Float = 0f,
+    ): UnderGrid? {
+        if (strokes.none { it is UnderStroke }) return null
         val x0 = floor(l / CELL).toInt() - 2
         val y0 = floor(t / CELL).toInt() - 2
         val w = floor(r / CELL).toInt() + 2 - x0 + 1
@@ -425,9 +597,30 @@ class UnderField(private val strokes: List<UnderStroke>) : PencilUnder {
         var i1 = -1
         var j1 = -1
         val all = ByteArray(w * h)
+        val bx0 = Math.floorDiv(x0, BLOCK)
+        val by0 = Math.floorDiv(y0, BLOCK)
+        val bw = Math.floorDiv(x0 + w - 1, BLOCK) - bx0 + 1
+        val bh = Math.floorDiv(y0 + h - 1, BLOCK) - by0 + 1
+        // The blocks the stroke's ink can be in: those within its reach of each piece of its
+        // line, and two spots more for the smooth read at the edge.
+        var near: BooleanArray? = null
+        if (xs != null && ys != null && n > 0) {
+            val mark = BooleanArray(bw * bh)
+            val far = reach + 2f * CELL
+            for (i in 0 until n) {
+                val k = if (i > 0) i - 1 else 0
+                val ma = Math.floorDiv(floor((min(xs[k], xs[i]) - far) / CELL).toInt() - 1, BLOCK) - bx0
+                val mb = Math.floorDiv(floor((max(xs[k], xs[i]) + far) / CELL).toInt() + 1, BLOCK) - bx0
+                val na = Math.floorDiv(floor((min(ys[k], ys[i]) - far) / CELL).toInt() - 1, BLOCK) - by0
+                val nb = Math.floorDiv(floor((max(ys[k], ys[i]) + far) / CELL).toInt() + 1, BLOCK) - by0
+                for (nn in max(0, na)..min(bh - 1, nb)) for (mm in max(0, ma)..min(bw - 1, mb)) mark[nn * bw + mm] = true
+            }
+            near = mark
+        }
         // A block at a time; an empty block is passed over whole.
-        for (by in Math.floorDiv(y0, BLOCK)..Math.floorDiv(y0 + h - 1, BLOCK)) {
-            for (bx in Math.floorDiv(x0, BLOCK)..Math.floorDiv(x0 + w - 1, BLOCK)) {
+        for (by in by0 until by0 + bh) {
+            for (bx in bx0 until bx0 + bw) {
+                if (near != null && !near[(by - by0) * bw + (bx - bx0)]) continue
                 val blk = block(bx, by)
                 if (blk.isEmpty()) continue
                 for (cy in max(y0, by * BLOCK) until min(y0 + h, (by + 1) * BLOCK)) {

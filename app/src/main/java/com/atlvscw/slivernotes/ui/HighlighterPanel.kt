@@ -66,7 +66,7 @@ private val HlFill = Color(0xFF2C2D36)
 private val HlWords = Color(0xFFEDEDF3)
 private val HlPicked = Color(0xFF43444F)
 private val HlSub = Color(0xFFA9AABB)
-private val HlViolet = Color(0xFF7F00FF)
+private val HlViolet = Color(0xFF7319FF)
 
 /**
  * The Highlighter tool's panel (item 15; sheet 10), opened by tapping the Highlighter again while
@@ -76,7 +76,7 @@ private val HlViolet = Color(0xFF7F00FF)
  * eyedropper and the color wheel. Each tip keeps its own size, opacity and color. It hangs from
  * the toolbar like the pen panel. The mug and the star (item 9; the designer) work
  * as in the Pen panel, with the Highlighter's own favorites list; "Adjust thickness to text" sits
- * under Straighten lines, for both tips.
+ * under Straighten lines, for both tips, and "Tint entire page" under that.
  */
 @Composable
 fun HighlighterPanel(
@@ -94,6 +94,7 @@ fun HighlighterPanel(
     var straighten by remember { mutableStateOf(settings.highlighterStraighten) }
     var color by remember { mutableIntStateOf(settings.penColor(tip)) }
     var adjust by remember { mutableStateOf(settings.highlighterAdjust) }
+    var tintPage by remember { mutableStateOf(settings.highlighterTint) }
     val ask = remember { QuickColorAsk() }
     val context = LocalContext.current
     remember { FavoriteHighlighters.load(context) }
@@ -236,6 +237,11 @@ fun HighlighterPanel(
         PenToggleRow("Adjust thickness to text", adjust) {
             adjust = it
             settings.highlighterAdjust = it
+        }
+        // Both tips: while it is on, a touch on a page tints the whole page and draws no stroke.
+        PenToggleRow("Tint entire page", tintPage) {
+            tintPage = it
+            settings.highlighterTint = it
         }
         QuickColorBar(
             setName = ColorStore.PEN,

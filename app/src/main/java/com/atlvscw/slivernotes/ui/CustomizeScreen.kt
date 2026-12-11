@@ -350,7 +350,7 @@ private fun favoriteName(f: FavoritePen): String {
         0x000000 -> "black"
         0xFFFFFF -> "white"
         0x4700B5 -> "Sliver purple"
-        0x7F00FF -> "bright violet"
+        0x7319FF -> "bright violet"
         else -> String.format("#%06X", f.color and 0xFFFFFF)
     }
     val size = when (f.pen) {
@@ -369,7 +369,7 @@ private fun highlighterName(f: FavoriteHighlighter): String {
         0xFFFFFF -> "white"
         0xFFFF00 -> "yellow"
         0x4700B5 -> "Sliver purple"
-        0x7F00FF -> "bright violet"
+        0x7319FF -> "bright violet"
         else -> String.format("#%06X", f.color and 0xFFFFFF)
     }
     return "$tip, $color, ${f.level}, ${f.opacity}%"

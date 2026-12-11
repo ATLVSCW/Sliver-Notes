@@ -55,7 +55,27 @@ class NoteHistory internal constructor() {
         val move: PageMove? = null,
         val removal: PageRemoval? = null,
         val bake: PageBake? = null,
+        val tint: PageTint? = null,
     )
+
+    /**
+     * A page's tint was changed ("Tint entire page", the designer): from [from] to [to], each
+     * a color with its see-through amount, or 0 for none. Undo puts [from] back; Redo, [to].
+     */
+    class PageTint(val pageId: String, val from: Int, val to: Int)
+
+    private suspend fun retint(session: NoteSession, pageId: String, tint: Int) {
+        if (!session.setTint(pageId, tint)) return
+        InkPages.lookChanged(session, pageId)
+        onPagesMoved()
+    }
+
+    /** A page was tinted, or its tint taken off: one Undo step that puts it back as it was. */
+    fun tinted(pageId: String, from: Int, to: Int) {
+        undoSteps.addLast(Step(emptyList(), tint = PageTint(pageId, from, to)))
+        redoSteps.clear()
+        refresh()
+    }
 
     /**
      * Pages baked: each old page was taken out and a new page with the baked
@@ -177,6 +197,7 @@ class NoteHistory internal constructor() {
                 step.move?.let { m -> if (session.movePage(m.pageId, m.from)) onPagesMoved() }
                 step.removal?.let { r -> if (r.pasted) takeOut(session, r) else putBack(session, r) }
                 step.bake?.let { unbake(session, it) }
+                step.tint?.let { t -> retint(session, t.pageId, t.from) }
                 for (d in step.pages.asReversed()) apply(session, d, undo = true)
             }
         }
@@ -193,6 +214,7 @@ class NoteHistory internal constructor() {
                 step.move?.let { m -> if (session.movePage(m.pageId, m.to)) onPagesMoved() }
                 step.removal?.let { r -> if (r.pasted) putBack(session, r) else takeOut(session, r) }
                 step.bake?.let { rebake(session, it) }
+                step.tint?.let { t -> retint(session, t.pageId, t.to) }
                 for (d in step.pages) apply(session, d, undo = false)
             }
         }

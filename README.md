@@ -120,7 +120,7 @@ The Pencil and the Paintbrush are still being worked on. They can be slow on a v
 
 Typing is still being worked on.
 
-Keeps ready copies of your PDF books on the tablet's storage, up to 4 GB, so they open fast. When that fills up, the copy used longest ago is removed first. Nothing in your notes is lost: that book just takes a moment longer to open the next time. (Release 1 keeps up to 2 GB.)
+Keeps ready copies of your PDF books on the tablet's storage, up to 4 GB, so they open fast. When that fills up, the copy used longest ago is removed first. Nothing in your notes is lost: that book just takes a moment longer to open the next time.
 
 The first time you open it, you choose a folder. Everything you make is kept there: your notes, folders, Trash, templates and stickers. Each note's backups are kept inside the note. That is a plus: to back up all of it, or move it to another tablet, you just copy that one folder. Sliver Notes has no internet, so there is no cloud copy. If that folder is deleted, everything in it is gone for good, Trash and backups too.
 

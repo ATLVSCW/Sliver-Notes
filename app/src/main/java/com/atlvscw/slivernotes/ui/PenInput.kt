@@ -138,6 +138,8 @@ fun Modifier.penInput(
     pictureEdit: PictureEdit? = null,
     /** The Laser pointer (item 79): a touch it took is left alone here ([laserTouch]). */
     laserTaken: (Long) -> Boolean = { false },
+    /** A page's tint was changed ("Tint entire page"): the pages are read again. */
+    onTinted: () -> Unit = {},
 ): Modifier = pointerInput(session) {
     var flingJob: Job? = null
     var eraseFling: Job? = null
@@ -202,7 +204,8 @@ fun Modifier.penInput(
         // or any finger, whatever tool is picked (the designer). With another tool, a pen or
         // drawing finger anywhere else ends it, and the touch goes on as usual.
         if (lassoEdit != null && lassoEdit.selected != null && !side && down.type != PointerType.Eraser &&
-            (pen || down.type == PointerType.Touch)
+            // A touch of no known kind (another app's pointer) counts as a finger (item 582).
+            (pen || down.type == PointerType.Touch || down.type == PointerType.Unknown)
         ) {
             if (lassoGrab(down, session, listState, lassoEdit)) return@awaitEachGesture
             if (!c.lasso && (pen || finger)) {
@@ -247,6 +250,27 @@ fun Modifier.penInput(
         }
         down.consume()
 
+        // "Tint entire page" (the designer): with the Highlighter picked and its switch on, the
+        // touch tints the page it lands on with the tip's color and opacity, or takes the tint
+        // off when the page already has that very one. No stroke is drawn.
+        if (c.highlighter && settings.highlighterTint) {
+            val tintTip = settings.highlighterTip
+            val tint = (settings.penColor(tintTip) and 0x00FFFFFF) or
+                ((settings.tipOpacity(tintTip) * 255f / 100f).roundToInt().coerceIn(1, 255) shl 24)
+            swallow(down)
+            scope.launch {
+                val was = page.look.tint
+                val now = if (was == tint) 0 else tint
+                if (session.setTint(page.id, now)) {
+                    InkPages.lookChanged(session, page.id)
+                    // One Undo step.
+                    InkHistory.of(session).tinted(page.id, was, now)
+                    onTinted()
+                }
+            }
+            return@awaitEachGesture
+        }
+
         val look = page.look
         // The pages fill the list's width at 100% (C.4); Horizontal, each fits whole (item 93).
         val widthPx = listState.pageWidthPx(look)
@@ -282,6 +306,8 @@ fun Modifier.penInput(
         val brushTaper = if (brush) settings.brushTaper else 0
         // Calligraphy (item 18.1) is drawn from the nib's length at each point.
         val calligraphy = penId == Pens.CALLIGRAPHY
+        // Its "L/R" switch on L: the nib mirrored for a left hand.
+        val nibLeft = calligraphy && settings.calligraphyLeft
         // The Ballpoint's line style (items 8.3, 18.0): solid, thin tapered, dashed or dotted.
         val lineStyle = if (penId == Pens.BALLPOINT) settings.penLineStyle(Pens.BALLPOINT) else BallpointLine.SOLID
         val thin = lineStyle == BallpointLine.TAPERED
@@ -510,7 +536,7 @@ fun Modifier.penInput(
                 } else null
                 if (calligraphy) {
                     val nh = FloatArray(lx.size) { CalligraphyInk.halfAt(width, -1f) }
-                    return LiveLine(color, width, lx, ly, lx.size, true, scale, left, top, pageWidthPx, pageHPx, nh, 0, null, 0, ptDp, true)
+                    return LiveLine(color, width, lx, ly, lx.size, true, scale, left, top, pageWidthPx, pageHPx, nh, 0, null, 0, ptDp, true, nibLeft = nibLeft)
                 }
                 // A straightened dashed line: its pieces' distances, worked out for this line.
                 val la = if (dashed) FloatArray(lx.size + 1).also {
@@ -543,7 +569,7 @@ fun Modifier.penInput(
                 val p = ps
                 for (i in from until n) h[i] = CalligraphyInk.halfAt(width, if (p != null) p[i] else -1f)
                 shownCount = n
-                return LiveLine(color, width, xs, ys, n, false, scale, left, top, pageWidthPx, pageHPx, h, from, null, 0, ptDp, true)
+                return LiveLine(color, width, xs, ys, n, false, scale, left, top, pageWidthPx, pageHPx, h, from, null, 0, ptDp, true, nibLeft = nibLeft)
             }
             val l = ls
             if (l == null || h == null) {
@@ -604,6 +630,7 @@ fun Modifier.penInput(
                 if (pencil) tiltLevel else 0f, under,
                 brushTaper = brushTaper, paintMixing = brush && settings.paintMixing,
                 mixer = mixer,
+                leftHand = nibLeft,
             )
             val item = Item.newBuilder().setId(NoteFormat.newItemId()).setStroke(stroke).build()
             val index = InkPages.addStroke(session, page.id, look, widthPx, item) { live.pageHasIt() }
@@ -733,6 +760,8 @@ private fun toStroke(
     paintMixing: Boolean = false,
     /** The Smooth Paintbrush with Paint mixing on: what the brush picked up (item 18.3.4). */
     mixer: BrushMixer? = null,
+    /** Calligraphy: drawn with the left hand nib (item 18.1). */
+    leftHand: Boolean = false,
 ): Stroke {
     fun round2(v: Float) = (v * 100f).roundToInt() / 100f
     val b = Stroke.newBuilder()
@@ -744,6 +773,7 @@ private fun toStroke(
     if (lineStyle != 0) b.setStyleValue(lineStyle)
     if (brushTaper > 0) b.setTaper(brushTaper)
     if (paintMixing) b.setPaintMixing(true)
+    if (leftHand) b.setLeftHand(true)
     // The colors it picked up are kept with the stroke; nothing when it picked up none.
     if (paintMixing) mixer?.write(b)
     var lastX = 0
@@ -787,10 +817,10 @@ private fun toStroke(
             .build(),
     )
     // The Pencil: what was under the stroke when it was drawn is kept with it (the designer),
-    // for everywhere its ink can be: its points' box, padded as its texture's box is.
+    // for everywhere its ink can be: along its line, as far out as its texture's box is padded.
     if (under != null && l.n > 0) {
         val reach = PencilInk.boxPad(width, InkShapes.ptPerDp)
-        under.bake(x0 - reach, y0 - reach, x1 + reach, y1 + reach)?.write(b)
+        under.bake(x0 - reach, y0 - reach, x1 + reach, y1 + reach, l.xs, l.ys, l.n, reach)?.write(b)
     }
     return b.build()
 }

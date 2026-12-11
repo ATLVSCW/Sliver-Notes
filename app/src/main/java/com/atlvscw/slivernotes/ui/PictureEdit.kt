@@ -67,7 +67,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
-private val PicViolet = Color(0xFF7F00FF)
+private val PicViolet = Color(0xFF7319FF)
 
 /** How long a locked picture is pressed before its menu shows (the designer: a little longer than usual). */
 private const val LOCKED_PRESS_MS = 800L

@@ -75,7 +75,7 @@ private val PenPanelPicked = Color(0xFF43444F)
 private val PenPanelTrack = Color(0xFF5A5B66)
 private val PenPanelTrackEdge = Color(0xFF8D8E99)
 private val PenPanelTrackEmpty = Color(0xFF3A3B45)
-private val PenPanelViolet = Color(0xFF7F00FF)
+private val PenPanelViolet = Color(0xFF7319FF)
 
 /**
  * The Pen panel (items 8.1, 8.3, 8.5, 8.7, 9, 18.3 to 18.5, 19), opened by tapping the Pen again
@@ -109,6 +109,7 @@ fun PenPanel(
     var pen by remember { mutableStateOf(settings.lastPen) }
     var level by remember { mutableIntStateOf(settings.penLevel(settings.lastPen)) }
     var pressure by remember { mutableStateOf(settings.pressureWidth) }
+    var nibLeft by remember { mutableStateOf(settings.calligraphyLeft) }
     var lineStyle by remember { mutableIntStateOf(settings.penLineStyle(settings.lastPen)) }
     var brushStyle by remember { mutableIntStateOf(settings.brushStyle) }
     var pencilOpacity by remember { mutableIntStateOf(settings.pencilOpacity) }
@@ -130,7 +131,7 @@ fun PenPanel(
     fun now() = FavoritePen(
         id = "", pen = pen, color = color, level = level, lineStyle = lineStyle, brushStyle = brushStyle,
         pencilOpacity = pencilOpacity, brushOpacity = brushOpacity, tilt = tilt, taper = taper,
-        mixing = mixing, pressure = pressure,
+        mixing = mixing, pressure = pressure, left = nibLeft,
     )
 
     /** Every row reads the app's tool settings again, after a favorite was picked. */
@@ -138,6 +139,7 @@ fun PenPanel(
         pen = settings.lastPen
         level = settings.penLevel(pen)
         pressure = settings.pressureWidth
+        nibLeft = settings.calligraphyLeft
         lineStyle = settings.penLineStyle(pen)
         brushStyle = settings.brushStyle
         pencilOpacity = settings.pencilOpacity
@@ -355,6 +357,13 @@ fun PenPanel(
                         settings.pressureWidth = it
                     }
                 }
+                // Calligraphy's hand (item 18.1): L mirrors the nib for a left hand.
+                if (pen == Pens.CALLIGRAPHY) {
+                    PenHandRow(nibLeft) {
+                        nibLeft = it
+                        settings.calligraphyLeft = it
+                    }
+                }
                 if (pen == Pens.BRUSH) {
                     PenToggleRow("Paint mixing", mixing) {
                         mixing = it
@@ -464,6 +473,32 @@ internal fun PenToggleRow(label: String, checked: Boolean, onChange: (Boolean) -
                 .background(if (checked) PenPanelViolet else PenPanelTrack, RoundedCornerShape(11.dp))
                 .padding(3.dp),
             contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart,
+        ) {
+            Box(modifier = Modifier.size(16.dp).background(Color.White, CircleShape))
+        }
+    }
+}
+
+/**
+ * Calligraphy's "L/R" row (item 18.1): the switch's own copy of [PenToggleRow]. It is always
+ * lit; the knob sits at the left for L and at the right for R.
+ */
+@Composable
+internal fun PenHandRow(left: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 14.dp)
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onChange(!left) },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("L/R", color = PenPanelWords, fontSize = 14.sp, modifier = Modifier.weight(1f))
+        Box(
+            modifier = Modifier
+                .size(40.dp, 22.dp)
+                .background(PenPanelViolet, RoundedCornerShape(11.dp))
+                .padding(3.dp),
+            contentAlignment = if (left) Alignment.CenterStart else Alignment.CenterEnd,
         ) {
             Box(modifier = Modifier.size(16.dp).background(Color.White, CircleShape))
         }
