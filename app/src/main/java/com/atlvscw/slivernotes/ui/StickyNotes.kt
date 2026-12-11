@@ -106,7 +106,7 @@ import kotlin.math.roundToInt
  * ink and words written while it is open are saved as they go and are one Undo step when it closes.
  */
 
-private val StickyViolet = Color(0xFF7F00FF)
+private val StickyViolet = Color(0xFF7319FF)
 private val StickyMenuFill = Color(0xFF2C2D36)
 private val StickyMenuWords = Color(0xFFEDEDF3)
 
@@ -819,7 +819,8 @@ private fun StickyBar(
                         return@awaitEachGesture
                     }
                     val penLike = type == PointerType.Stylus || type == PointerType.Eraser
-                    if (!penLike && type != PointerType.Touch) return@awaitEachGesture
+                    // A touch of no known kind (another app's pointer) counts as a finger (item 582).
+                    if (!penLike && type != PointerType.Touch && type != PointerType.Unknown) return@awaitEachGesture
                     val sel = StickySel(pageId, item.id)
                     val grab = editable && edit.selected?.same(pageId, item.id) == true &&
                         edit.item(sel)?.sticky?.locked() == false
@@ -1262,7 +1263,7 @@ private fun StickyOpen(
             readOnly = inside,
             textStyle = TextStyle(color = Color(StickyLook.INK), fontSize = textSp),
             // The same bright violet as the cursor on the page (the designer, Build 316: it was black).
-            cursorBrush = SolidColor(Color(0xFF7F00FF)),
+            cursorBrush = SolidColor(Color(0xFF7319FF)),
             modifier = Modifier
                 .fillMaxSize()
                 .padding(start = 12.dp, top = 12.dp, end = 48.dp, bottom = 12.dp)

@@ -90,7 +90,7 @@ private val PanelFill = Color(0xFF2C2D36)
 private val PanelWords = Color(0xFFEDEDF3)
 private val PanelPicked = Color(0xFF43444F)
 private val PanelSub = Color(0xFFA9AABB)
-private val PanelViolet = Color(0xFF7F00FF)
+private val PanelViolet = Color(0xFF7319FF)
 
 object TapeLook {
     const val START = 0xFF74778C.toInt()

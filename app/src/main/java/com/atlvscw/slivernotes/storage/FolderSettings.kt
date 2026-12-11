@@ -1,5 +1,6 @@
 package com.atlvscw.slivernotes.storage
 
+import kotlin.math.roundToInt
 import android.content.Context
 import android.net.Uri
 import org.json.JSONObject
@@ -56,6 +57,11 @@ object FolderSettings {
         val panel: String? = null,
         /** The color the title panel is filled in with; null is line work only. */
         val panelFill: Int? = null,
+        /**
+         * Where the name and its title panel sit on the cover, set with the Cover box's slider
+         * (item 25): the name's middle as a part of the cover's height. Null is the middle.
+         */
+        val nameY: Float? = null,
     )
 
     /** Reads the settings file document. Missing or unreadable files give the defaults. */
@@ -75,6 +81,7 @@ object FolderSettings {
                 nameColor = parseColor(json.optString("nameColor")),
                 panel = json.optJSONObject("titlePanel")?.optString("frame")?.takeIf { it.isNotEmpty() },
                 panelFill = json.optJSONObject("titlePanel")?.let { parseColor(it.optString("fill")) },
+                nameY = json.optDouble("nameY").takeIf { !it.isNaN() }?.toFloat(),
             )
         } catch (_: Exception) {
             Values()
@@ -109,6 +116,8 @@ object FolderSettings {
             } else {
                 json.remove("titlePanel")
             }
+            if (values.nameY != null) json.put("nameY", (values.nameY * 1000f).roundToInt() / 1000.0)
+            else json.remove("nameY")
         }
         val docId = existing?.docId ?: Docs.createFile(context, tree, folderDocId, FILE_NAME)
         Docs.writeBytes(context, Docs.uri(tree, docId), json.toString(2).toByteArray(Charsets.UTF_8))
@@ -131,13 +140,14 @@ object FolderSettings {
         nameColor: Int? = null,
         panel: String? = null,
         panelFill: Int? = null,
+        nameY: Float? = null,
     ) {
         if (picture != null) {
             val docId = Docs.child(context, tree, folderDocId, COVER_FILE)?.docId
                 ?: Docs.createFile(context, tree, folderDocId, COVER_FILE)
             Docs.writeBytes(context, Docs.uri(tree, docId), picture)
         }
-        write(context, tree, folderDocId, Values(color, starred, coverKind = kind, pattern = pattern, nameColor = nameColor, panel = panel, panelFill = panelFill))
+        write(context, tree, folderDocId, Values(color, starred, coverKind = kind, pattern = pattern, nameColor = nameColor, panel = panel, panelFill = panelFill, nameY = nameY))
     }
 
     /** Reads a folder's settings by its document ID. */

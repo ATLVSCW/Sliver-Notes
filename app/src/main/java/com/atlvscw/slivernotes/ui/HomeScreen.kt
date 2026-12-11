@@ -46,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -103,6 +104,9 @@ fun HomeScreen(
     onOpenNote: (docId: String, parentDocId: String) -> Unit,
 ) {
     val context = LocalContext.current
+    // A phone (the designer): the +, open file and 3-dot buttons sit at the right edge there,
+    // where on a wide screen they sit in from it. The + menu moves with its button.
+    val phone = LocalConfiguration.current.smallestScreenWidthDp < 600
     // The Fonts box's font: new and renamed names get it (the designer).
     val nameFontId = LocalNameFontId.current
     val scope = rememberCoroutineScope()
@@ -699,7 +703,7 @@ fun HomeScreen(
                         // Open file (item 55): PDFs for now; pictures and text files come later.
                         onOpenFile = { if (!busy && pdfJob == null) pickPdfs.launch(arrayOf("application/pdf", "image/*")) },
                         onMore = { moreOpen = true },
-                        modifier = Modifier.align(Alignment.TopEnd).padding(top = 25.dp, end = 87.dp),
+                        modifier = Modifier.align(Alignment.TopEnd).padding(top = 25.dp, end = if (phone) 12.dp else 87.dp),
                     )
                 }
             }
@@ -755,7 +759,7 @@ fun HomeScreen(
         if (path.isEmpty() && !selecting) DrawerEdge(onOpen = onMenu)
         if (plusOpen) {
             TapOff(onDismiss = { plusOpen = false }) {
-                GrayMenu(c, Modifier.align(Alignment.TopEnd).padding(top = 137.dp, end = 182.dp)) {
+                GrayMenu(c, Modifier.align(Alignment.TopEnd).padding(top = 137.dp, end = if (phone) 107.dp else 182.dp)) {
                     GrayMenuRow(SliverIcons.NewNote, "New note", c, onClick = { newNote() })
                     GrayMenuRow(SliverIcons.NewFolder, "New folder", c, onClick = {
                         plusOpen = false

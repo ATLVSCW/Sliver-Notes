@@ -55,6 +55,8 @@ class InkShape(
      * ([InkShapes.drawGlaze]), so dark text under it stays dark and white becomes its color.
      */
     val glaze: Boolean = false,
+    /** The Smooth Paintbrush, with or without picked up color: its finished ink is painted by the chip. */
+    val brush: Boolean = false,
 )
 
 /**
@@ -306,7 +308,7 @@ object InkShapes {
         val halves = FloatArray(n)
         CalligraphyInk.halves(n, FountainInk.pressureOf(s, n), s.width, 0, halves)
         val outline = Path()
-        CalligraphyInk.Builder().outline(outline, xs, ys, halves, 0, n, UNITS, ptPerDp)
+        CalligraphyInk.Builder().outline(outline, xs, ys, halves, 0, n, UNITS, ptPerDp, s.leftHand)
         return boxed(id, s, outline)
     }
 
@@ -364,6 +366,7 @@ object InkShapes {
             cut = BrushInk.erasedShape(s, UNITS),
             // With Paint mixing on, what the brush picked up (kept with the stroke); null when none.
             mix = if (s.paintMixing && s.hasMix()) mixOf(s, xs, ys, halves) else null,
+            brush = true,
         )
     }
 
@@ -405,6 +408,10 @@ object InkShapes {
      * opacity, so the whole stroke is laid down once and evenly, as with Paint mixing off.
      */
     private fun drawMixed(canvas: Canvas, shape: InkShape, mix: MixMesh) {
+        if (canvas.isHardwareAccelerated) {
+            drawMixedChip(canvas, shape, mix)
+            return
+        }
         if (shape.color ushr 24 == 255) {
             // At 100% opacity (the designer, Build 139: "the eraser is slow"; a page of mixed
             // strokes was drawn again through a layer for each): no layer. The picked up colors
@@ -440,6 +447,55 @@ object InkShapes {
             canvas.drawColor(0, PorterDuff.Mode.CLEAR)
             canvas.restoreToCount(erased)
         }
+        canvas.restoreToCount(layer)
+    }
+
+    /** The paint that wipes for [drawMixedChip]. One for each thread. */
+    private val chipWipe = object : ThreadLocal<Paint>() {
+        override fun initialValue() = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            blendMode = android.graphics.BlendMode.DST_OUT
+        }
+    }
+
+    /** The paint that lays down the stroke's shape for [drawMixedChip]. One for each thread. */
+    private val chipShape = object : ThreadLocal<Paint>() {
+        override fun initialValue() = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    }
+
+    /** The paint the picked up colors go on with in [drawMixedChip]: only onto the shape. */
+    private val chipColors = object : ThreadLocal<Paint>() {
+        override fun initialValue() = Paint().apply {
+            color = -1
+            blendMode = android.graphics.BlendMode.SRC_ATOP
+        }
+    }
+
+    /**
+     * [drawMixed] for the chip (item 531), its own copy, so the old way stays as it is. Trimming
+     * to a shape the old way (clipping) is slow on the chip for big, curvy outlines, so here the
+     * stroke's shape goes on a layer of its own first, in the picked color, less what the eraser
+     * took, and the picked up colors then go only onto that shape; the reference app trims with
+     * masks on the chip the same way. The layer goes on the page at the stroke's opacity, as
+     * before. Item 533: Build 363 wiped what was outside the outline afterwards instead, and the
+     * chip sometimes skipped that wipe, so a whole stroke showed as a box of color.
+     */
+    private fun drawMixedChip(canvas: Canvas, shape: InkShape, mix: MixMesh) {
+        val c = mixClip.get()!!
+        if (!canvas.getClipBounds(c)) return
+        val l = max(c.left.toFloat(), shape.left * UNITS - UNITS)
+        val t = max(c.top.toFloat(), shape.top * UNITS - UNITS)
+        val r = min(c.right.toFloat(), shape.right * UNITS + UNITS)
+        val b = min(c.bottom.toFloat(), shape.bottom * UNITS + UNITS)
+        if (r <= l || b <= t) return
+        val alpha = shape.color ushr 24
+        val layer = canvas.saveLayerAlpha(l, t, r, b, alpha)
+        val fill = chipShape.get()!!
+        fill.color = shape.color or (0xFF shl 24)
+        // A new path each time: the chip's list of steps keeps what it is given until it paints.
+        canvas.drawPath(Path(shape.outline), fill)
+        shape.cut?.let { canvas.drawPath(Path(it), chipWipe.get()!!) }
+        mix.draw(canvas, chipColors.get()!!, l - UNITS, t - UNITS, r + UNITS, b + UNITS)
         canvas.restoreToCount(layer)
     }
 
@@ -752,7 +808,10 @@ object FountainInk {
  * pressure, the Fountain's numbers, and its thickness follows its length.
  */
 object CalligraphyInk {
-    /** The nib's direction: 45 degrees, rising to the right. */
+    /**
+     * The nib's direction: 45 degrees, rising to the right. A left hand nib (the "L/R" switch on
+     * L) is its straight mirror, rising to the left: the same numbers with the x the other way.
+     */
     const val UX = 0.70710677f
     const val UY = -0.70710677f
 
@@ -778,34 +837,38 @@ object CalligraphyInk {
         private val order = IntArray(8)
         private val hull = IntArray(16)
 
-        /** Adds the ink around points [from] until [to] to [path], every number times [unit]. */
-        fun outline(path: Path, xs: FloatArray, ys: FloatArray, halves: FloatArray, from: Int, to: Int, unit: Float, ptPerDp: Float) {
+        /**
+         * Adds the ink around points [from] until [to] to [path], every number times [unit].
+         * [left] is the left hand nib.
+         */
+        fun outline(path: Path, xs: FloatArray, ys: FloatArray, halves: FloatArray, from: Int, to: Int, unit: Float, ptPerDp: Float, left: Boolean = false) {
             if (to - from == 1) {
-                corners(xs[from], ys[from], halves[from], unit, ptPerDp, 0)
+                corners(xs[from], ys[from], halves[from], unit, ptPerDp, 0, left)
                 emit(path, 4)
                 return
             }
-            for (i in from + 1 until to) piece(path, xs, ys, halves, i, unit, ptPerDp)
+            for (i in from + 1 until to) piece(path, xs, ys, halves, i, unit, ptPerDp, left)
         }
 
         /** The piece between point [i] - 1 and point [i]: the shape around the nib at both. */
-        fun piece(path: Path, xs: FloatArray, ys: FloatArray, halves: FloatArray, i: Int, unit: Float, ptPerDp: Float) {
-            corners(xs[i - 1], ys[i - 1], halves[i - 1], unit, ptPerDp, 0)
-            corners(xs[i], ys[i], halves[i], unit, ptPerDp, 4)
+        fun piece(path: Path, xs: FloatArray, ys: FloatArray, halves: FloatArray, i: Int, unit: Float, ptPerDp: Float, left: Boolean = false) {
+            corners(xs[i - 1], ys[i - 1], halves[i - 1], unit, ptPerDp, 0, left)
+            corners(xs[i], ys[i], halves[i], unit, ptPerDp, 4, left)
             emit(path, 8)
         }
 
         /** The nib's four corners at a point, into the working numbers from [at]. */
-        private fun corners(x: Float, y: Float, half: Float, unit: Float, ptPerDp: Float, at: Int) {
+        private fun corners(x: Float, y: Float, half: Float, unit: Float, ptPerDp: Float, at: Int, left: Boolean) {
             val a = half * unit
             val b = thick(half, ptPerDp) * unit
             val cx = x * unit
             val cy = y * unit
-            // Along the nib: (UX, UY). Across it: (-UY, UX).
-            val ax = UX * a
+            // Along the nib: (ux, UY). Across it: (-UY, ux).
+            val ux = if (left) -UX else UX
+            val ax = ux * a
             val ay = UY * a
             val bx = -UY * b
-            val by = UX * b
+            val by = ux * b
             px[at] = cx + ax + bx; py[at] = cy + ay + by
             px[at + 1] = cx + ax - bx; py[at + 1] = cy + ay - by
             px[at + 2] = cx - ax + bx; py[at + 2] = cy - ay + by

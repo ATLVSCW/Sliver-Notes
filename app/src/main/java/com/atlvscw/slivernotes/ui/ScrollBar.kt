@@ -50,10 +50,10 @@ import kotlinx.coroutines.flow.drop
  * 2. It shows the moment the pages move (scroll, coast, pinch) and goes 2.4 s after they stop,
  *    with no fade either way. It goes at once when the pen touches the pages (the pen writes).
  * 3. A finger or the pen can grab it, within 9 dp on each side and over its own height only,
- *    and only while it shows. Held, it is Sliver purple and 6 dp wide, and dragging it moves
+ *    and only while it shows. Held, it is Sliver purple (the bright violet in dark mode) and 6 dp wide, and dragging it moves
  *    through the whole note, with a little slack so a wobble of the hand does not turn pages.
  * 4. The page number (the designer, in place of the master's pill): only while the bar is
- *    held, plain small numbers in Sliver purple, light and dark mode alike, with nothing around
+ *    held, plain small numbers in the held bar's color, with nothing around
  *    them ("34/873"), under the bar. The right end of the last number lines up with the right
  *    side of the bar, so longer numbers grow to the left. With no room under the bar (it is at
  *    the bottom of the screen) they sit just above it.
@@ -61,7 +61,10 @@ import kotlinx.coroutines.flow.drop
  * Not shown with Page lock on: the caller leaves it out then.
  */
 @Composable
-internal fun NoteScrollBar(zoom: ZoomState, session: NoteSession, version: Int) {
+internal fun NoteScrollBar(zoom: ZoomState, session: NoteSession, version: Int, dark: Boolean = false) {
+    // Held, the bar and the page count are the bright violet in dark mode, so they show on the
+    // dark background; Sliver purple in light mode (item 521).
+    val heldColor = if (dark) SliverColors.BrightViolet else SliverColors.SliverPurple
     val list = zoom.list ?: return
     // Read again whenever pages are added ([version] changes).
     val pages = session.pages.also { version }
@@ -221,7 +224,7 @@ internal fun NoteScrollBar(zoom: ZoomState, session: NoteSession, version: Int) 
                     .padding(end = REACH)
                     .width(if (held) HELD_W else REST_W)
                     .fillMaxHeight()
-                    .background(if (held) SliverColors.SliverPurple else REST_COLOR, RoundedCornerShape(50)),
+                    .background(if (held) heldColor else REST_COLOR, RoundedCornerShape(50)),
             )
         }
         if (held) {
@@ -234,7 +237,7 @@ internal fun NoteScrollBar(zoom: ZoomState, session: NoteSession, version: Int) 
                 ?: list.firstVisibleItemIndex
             Text(
                 text = "${(index + 1).coerceIn(1, count)}/$count",
-                color = SliverColors.SliverPurple,
+                color = heldColor,
                 fontSize = 12.sp,
                 maxLines = 1,
                 softWrap = false,
@@ -261,7 +264,10 @@ internal fun NoteScrollBar(zoom: ZoomState, session: NoteSession, version: Int) 
  * while held, sits just above it with its right end on the bar's right end.
  */
 @Composable
-internal fun NoteScrollBarAcross(zoom: ZoomState, session: NoteSession, version: Int) {
+internal fun NoteScrollBarAcross(zoom: ZoomState, session: NoteSession, version: Int, dark: Boolean = false) {
+    // Held, the bar and the page count are the bright violet in dark mode, so they show on the
+    // dark background; Sliver purple in light mode (item 521).
+    val heldColor = if (dark) SliverColors.BrightViolet else SliverColors.SliverPurple
     val list = zoom.list ?: return
     // Read again whenever pages are added ([version] changes).
     val pages = session.pages.also { version }
@@ -421,7 +427,7 @@ internal fun NoteScrollBarAcross(zoom: ZoomState, session: NoteSession, version:
                     .padding(bottom = REACH)
                     .height(if (held) HELD_W else REST_W)
                     .fillMaxWidth()
-                    .background(if (held) SliverColors.SliverPurple else REST_COLOR, RoundedCornerShape(50)),
+                    .background(if (held) heldColor else REST_COLOR, RoundedCornerShape(50)),
             )
         }
         if (held) {
@@ -434,7 +440,7 @@ internal fun NoteScrollBarAcross(zoom: ZoomState, session: NoteSession, version:
                 ?: list.firstVisibleItemIndex
             Text(
                 text = "${(index + 1).coerceIn(1, count)}/$count",
-                color = SliverColors.SliverPurple,
+                color = heldColor,
                 fontSize = 12.sp,
                 maxLines = 1,
                 softWrap = false,

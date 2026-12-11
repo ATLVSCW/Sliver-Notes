@@ -1,5 +1,10 @@
 package com.atlvscw.slivernotes.ui
 
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.heightIn
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
@@ -78,7 +83,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /** The quick colors of the Cover box (sheet 24; prototype FAV6). */
-private val COVER_COLORS = listOf(0xFF000000, 0xFF4700B5, 0xFF7F00FF, 0xFF1D9E75, 0xFF378ADD, 0xFFEF9F27).map { it.toInt() }
+private val COVER_COLORS = listOf(0xFF000000, 0xFF4700B5, 0xFF7319FF, 0xFF1D9E75, 0xFF378ADD, 0xFFEF9F27).map { it.toInt() }
 
 /** The square preview, 200 dp (prototype .covprev .nbox). */
 private const val PREVIEW_DP = 200
@@ -457,6 +462,9 @@ fun FolderCoverBox(
     var panelOpen by remember { mutableStateOf(false) }
     // The color rows are setting the panel's fill.
     var forFill by remember { mutableStateOf(false) }
+    // Where the name and its title panel sit: the name's middle as a part of the cover's height,
+    // set with the slider on the cover's left (item 25). 0.5 is the middle.
+    var nameY by remember { mutableFloatStateOf(folder.nameY ?: 0.5f) }
 
     val wPx = with(density) { FOLDER_W_DP.dp.toPx() }
     val hPx = with(density) { FOLDER_H_DP.dp.toPx() }
@@ -528,6 +536,7 @@ fun FolderCoverBox(
                         nameColor = nameColor,
                         panel = panel,
                         panelFill = if (TitleFrames.find(panel) != null) panelFill else null,
+                        nameY = if (nameY == 0.5f) null else nameY,
                     )
                     true
                 } catch (e: Exception) {
@@ -584,7 +593,11 @@ fun FolderCoverBox(
             // The preview: the folder as it will look, in the middle, with the pattern list
             // in the space on its right, as in the notes' box.
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Spacer(Modifier.weight(1f))
+                // The slider on the cover's left (item 25): slide it to move the name and its
+                // title panel up or down. It catches a little at the middle, so centering is easy.
+                Box(modifier = Modifier.weight(1f).padding(end = 10.dp), contentAlignment = Alignment.CenterEnd) {
+                    NameSlider(nameY, c) { nameY = it }
+                }
                 val tile = RoundedCornerShape(8.dp)
                 val ownNameColor = nameColor
                 val nameWords = when {
@@ -654,14 +667,16 @@ fun FolderCoverBox(
                     // preview and the home screen agree (the designer: "it squishes it").
                     val previewFont = rememberSavedNameFont(folder.nameFont)
                     val previewSize = if (frame != null) framedNameSize(folder.name, previewFont, 17f, FOLDER_W_DP.dp * frame.nameWidth) else 17f
+                    val shift = with(density) { (nameY - 0.5f) * FOLDER_H_DP.dp.toPx() }
                     if (frame != null) {
-                        Canvas(modifier = Modifier.fillMaxSize()) {
+                        Canvas(modifier = Modifier.fillMaxSize().graphicsLayer { translationY = shift }) {
                             with(TitleFrames) { drawTitleFrame(frame, shownWords, fillNow, stretch = frameStretch(lines, previewSize / 17f)) }
                         }
                     }
                     Box(
                         modifier = Modifier
                             .align(Alignment.Center)
+                            .graphicsLayer { translationY = shift }
                             .then(if (frame != null) Modifier.width(FOLDER_W_DP.dp * frame.nameWidth) else Modifier.fillMaxWidth())
                             .background(if (soft) Color.Black.copy(alpha = 0.38f) else Color.Transparent)
                             .padding(horizontal = if (frame != null) 0.dp else 13.dp, vertical = 5.dp),
@@ -686,9 +701,16 @@ fun FolderCoverBox(
             }
             if (panelOpen) {
                 // The title panels to pick from: None, the soft band, then the frames, four in a row.
+                // Four rows show; the rest scroll, so the box keeps its size.
                 val choices = listOf(TitleFrames.NONE to "None", TitleFrames.SOFT to "Soft band") + TitleFrames.ALL.map { it.id to it.name }
                 val pickedNow = panel ?: if (kind == CoverKind.Image) TitleFrames.SOFT else TitleFrames.NONE
-                Column(modifier = Modifier.padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier
+                        .padding(top = 14.dp)
+                        .heightIn(max = (52 * 4 + 8 * 3).dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     for (row in choices.chunked(4)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             for ((id, name) in row) {
@@ -948,5 +970,43 @@ private fun PatternList(picked: String, c: HomeColors, onPick: (String) -> Unit)
                 Text(word, color = c.menuWords, fontSize = 13.sp, maxLines = 1)
             }
         }
+    }
+}
+
+/** How far up and down the slider moves the name: its middle from this part of the cover's height to one minus it. */
+private const val NAME_Y_EDGE = 0.2f
+
+/**
+ * The slider on the folder cover's left (item 25): a thin line as tall as the cover with a small
+ * round knob. Dragging or tapping it moves the name and its title panel up or down. Near the
+ * middle it catches, so the name centers easily. Plain line and knob, no fill (rule: no buttons).
+ */
+@Composable
+private fun NameSlider(value: Float, c: HomeColors, onChange: (Float) -> Unit) {
+    val density = LocalDensity.current
+    val knobPx = with(density) { 14.dp.toPx() }
+    fun pick(y: Float, h: Float): Float {
+        val part = ((y - knobPx / 2f) / (h - knobPx)).coerceIn(0f, 1f)
+        val v = NAME_Y_EDGE + part * (1f - 2f * NAME_Y_EDGE)
+        // The soft catch at the middle.
+        return if (kotlin.math.abs(v - 0.5f) < 0.03f) 0.5f else v
+    }
+    Canvas(
+        modifier = Modifier
+            .size(28.dp, FOLDER_H_DP.dp)
+            .pointerInput(Unit) { detectTapGestures { onChange(pick(it.y, size.height.toFloat())) } }
+            .pointerInput(Unit) {
+                detectVerticalDragGestures { change, _ -> onChange(pick(change.position.y, size.height.toFloat())) }
+            },
+    ) {
+        val x = size.width / 2f
+        val top = knobPx / 2f
+        val bottom = size.height - knobPx / 2f
+        drawLine(c.menuWords.copy(alpha = 0.45f), Offset(x, top), Offset(x, bottom), strokeWidth = 2.dp.toPx())
+        // A short mark at the middle.
+        val mid = (top + bottom) / 2f
+        drawLine(c.menuWords.copy(alpha = 0.7f), Offset(x - 6.dp.toPx(), mid), Offset(x + 6.dp.toPx(), mid), strokeWidth = 1.5.dp.toPx())
+        val part = (value - NAME_Y_EDGE) / (1f - 2f * NAME_Y_EDGE)
+        drawCircle(c.menuWords, radius = knobPx / 2f, center = Offset(x, top + part.coerceIn(0f, 1f) * (bottom - top)))
     }
 }

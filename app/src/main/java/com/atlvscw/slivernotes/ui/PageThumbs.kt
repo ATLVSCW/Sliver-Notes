@@ -90,6 +90,8 @@ object PageThumbs {
         withContext(Dispatchers.Default) {
             PagePainter.draw(canvas, look, scale)
             if (pdf != null) canvas.drawBitmap(pdf, null, RectF(0f, 0f, widthPx.toFloat(), heightPx.toFloat()), paint)
+            // The page's tint: over the page and its PDF, under its pictures.
+            PagePainter.tint(canvas, look, scale)
         }
         if (page == null) return bitmap
         // Pictures sit under the ink. Each is read small, just for this drawing,

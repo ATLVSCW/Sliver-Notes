@@ -104,7 +104,7 @@ private val CalcDisplay = Color(0xFF1E1F24)
 private val CalcKeyFill = Color(0xFF43444F)
 private val CalcOp = Color(0xFF4700B5)
 private val CalcTrack = Color(0xFF5A5B66)
-private val CalcSwitchOn = Color(0xFF7F00FF)
+private val CalcSwitchOn = Color(0xFF7319FF)
 
 private val BASIC = listOf(
     listOf("C", "CE", "%", "÷"),

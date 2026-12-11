@@ -508,6 +508,8 @@ class PencilInk {
         }
         if (!any && !p.passedTwice(l, t, w, h)) return null
         val seed = p.seed
+        // The stroke's places in the table of specks, two for each use (item 548).
+        val at = IntArray(14) { place(seed, it) }
 
         // 2. Tilted parts (pen test thinOut): fewer pixels filled, in little clusters, with a ragged rim.
         val ta = p.ta
@@ -589,16 +591,16 @@ class PencilInk {
                 // Only the outer rim thins; the rest of the width is one even density.
                 val rimA = max(0f, 1f - core / 0.25f)
                 val keep = 1f - tt * 0.5f - rimA * 0.35f * min(1f, tt * 3f)
-                if (vn(px, py, 1 + seed, cell) >= keep) {
+                if (vn(px, py, at[0], at[1], cell) >= keep) {
                     pix[k] = 0
                     continue
                 }
                 // Most specks are light; a few scattered ones stay dark.
-                val dark = hsh3(Math.floorDiv(px, blk), Math.floorDiv(py, blk), 2 + seed) > 0.82
-                var v = (a * (if (dark) 1.0 else 1.0 - tt * 0.5 * (0.6 + 0.4 * vn(px, py, 3 + seed, cell)))).roundToInt()
+                val dark = speck(Math.floorDiv(px, blk), Math.floorDiv(py, blk), at[2], at[3]) > 0.82
+                var v = (a * (if (dark) 1.0 else 1.0 - tt * 0.5 * (0.6 + 0.4 * vn(px, py, at[4], at[5], cell)))).roundToInt()
                 if (core < 0.25f) {
                     val rim = 1f - core / 0.25f
-                    v = (v * (1.0 - tt * 0.6 * rim * (0.5 + 0.5 * vn(px, py, 4 + seed, cell)))).roundToInt()
+                    v = (v * (1.0 - tt * 0.6 * rim * (0.5 + 0.5 * vn(px, py, at[6], at[7], cell)))).roundToInt()
                 }
                 pix[k] = v
             }
@@ -637,7 +639,7 @@ class PencilInk {
                 val am = ((mpix[k] shr 16) and 0xFF) / 255f
                 if (am == 0f) continue
                 // Up to 80% of the pixels go at the lightest touch; the ones left are a touch see-through.
-                if (hsh2(xx + l + seed * 7, yy + t + seed * 13) < am * 0.8) pix[k] = 0
+                if (speck(xx + l, yy + t, at[8], at[9]) < am * 0.8) pix[k] = 0
                 else pix[k] = (a * (1f - am * 0.35f)).roundToInt()
             }
         }
@@ -677,7 +679,7 @@ class PencilInk {
                 // The last of the build: every bare spot is filled by the time the spot is full.
                 val g = p.solid(extra)
                 // Between dashes and dots there is no line, so nothing fills in there.
-                if (a < 250 && (a != 0 || !gaps) && hsh2(xx + l + seed * 11, yy + t + seed * 17) < max(1.0 - (1.0 - p.fillP).pow(extra.toDouble()), g.toDouble())) {
+                if (a < 250 && (a != 0 || !gaps) && speck(xx + l, yy + t, at[10], at[11]) < max(1.0 - (1.0 - p.fillP).pow(extra.toDouble()), g.toDouble())) {
                     a = max(a, 215)
                     pix[k] = a
                 }
@@ -702,7 +704,7 @@ class PencilInk {
                     max(1f, if (hasUnder) underPass(k, xx + l, yy + t, own) else own)
                 } else 1f
                 val thr = holes[min(HOLE_STEPS, ((c - 1f) * PASS_RATE * 8f).roundToInt())]
-                if (vn(xx + l, yy + t, 5 + seed, dpr) >= thr) pix[k] = 0
+                if (vn(xx + l, yy + t, at[12], at[13], dpr) >= thr) pix[k] = 0
             }
         }
 
@@ -1266,21 +1268,17 @@ class PencilInk {
         return (lo + hi) / 2
     }
 
-    /** The pen test's hash of a pixel: the same number every time, 0 up to 1. */
-    private fun hsh3(a: Int, b: Int, c: Int): Double {
-        var n = (a.toLong() * 374761393L + b.toLong() * 668265263L + c.toLong() * 2147483647L).toInt()
-        n = (n xor (n ushr 13)) * 1274126177
-        return ((n xor (n ushr 16)).toLong() and 0xFFFFFFFFL) / 4294967296.0
-    }
-
-    private fun hsh2(a: Int, b: Int): Double {
-        var n = (a.toLong() * 374761393L + b.toLong() * 668265263L).toInt()
-        n = (n xor (n ushr 13)) * 1274126177
-        return ((n xor (n ushr 16)).toLong() and 0xFFFFFFFFL) / 4294967296.0
-    }
+    /**
+     * A pixel's random number, the same every time, 0 up to 1, read from [SPECKS] at the spot
+     * [x], [y] moved by [ox], [oy] (a stroke's own place in the table for one use, [place]).
+     * The chip reads the same table at the same spots ([PencilChip]), so a stroke's specks fall
+     * on the same pixels whichever of the two works it out (item 548).
+     */
+    private fun speck(x: Int, y: Int, ox: Int, oy: Int): Double =
+        SPECKS[(((y + oy) and (SPECK_SIDE - 1)) * SPECK_SIDE) or ((x + ox) and (SPECK_SIDE - 1))] / 65536.0
 
     /** Clumpy noise: smooth noise on a grid of [cell] pixels, so specks come out as little clusters. */
-    private fun vn(px: Int, py: Int, c: Int, cell: Float): Double {
+    private fun vn(px: Int, py: Int, ox: Int, oy: Int, cell: Float): Double {
         val gx = px / cell
         val gy = py / cell
         val ix = floor(gx).toInt()
@@ -1289,15 +1287,35 @@ class PencilInk {
         var fy = (gy - iy).toDouble()
         fx = fx * fx * (3 - 2 * fx)
         fy = fy * fy * (3 - 2 * fy)
-        val a = hsh3(ix, iy, c)
-        val b = hsh3(ix + 1, iy, c)
-        val e = hsh3(ix, iy + 1, c)
-        val f = hsh3(ix + 1, iy + 1, c)
+        val a = speck(ix, iy, ox, oy)
+        val b = speck(ix + 1, iy, ox, oy)
+        val e = speck(ix, iy + 1, ox, oy)
+        val f = speck(ix + 1, iy + 1, ox, oy)
         val top = a + (b - a) * fx
         return top + ((e + (f - e) * fx) - top) * fy
     }
 
     companion object {
+        /** The side of [SPECKS]. */
+        internal const val SPECK_SIDE = 256
+
+        /**
+         * The table of random numbers the specks come from: [SPECK_SIDE] x [SPECK_SIDE], each 0
+         * to 65535, the same table every time. It repeats over the page; each stroke reads it
+         * from a place of its own ([place]).
+         */
+        internal val SPECKS: IntArray by lazy {
+            val r = java.util.Random(20481L)
+            IntArray(SPECK_SIDE * SPECK_SIDE) { (r.nextInt(256) shl 8) or r.nextInt(256) }
+        }
+
+        /** Where in [SPECKS] a stroke reads for its use number [k], so each stroke and each use has its own specks. */
+        internal fun place(seed: Int, k: Int): Int {
+            var n = seed * 374761393 + k * 668265263
+            n = (n xor (n ushr 13)) * 1274126177
+            return (n xor (n ushr 16)) and (SPECK_SIDE - 1)
+        }
+
         /** As far as the pen can lean (the designer). */
         const val TILT_MAX = 75f
 
@@ -1320,15 +1338,15 @@ class PencilInk {
         private const val LOCAL_FROM = 24
 
         /** The pass count grid: one spot per 4 x 4 pixels. */
-        private const val GRID = 4
+        internal const val GRID = 4
 
         /**
          * Turning back: the pencil counts as going the other way when its direction and the one
          * a spot last counted with are more than about 135 degrees apart (their dot product).
          */
         const val TURN_BACK = -0.7f
-        private val THIN_FRAC = floatArrayOf(1f, 0.85f, 0.65f, 0.45f, 0.25f)
-        private val THIN_GREEN = intArrayOf(0, 60, 120, 185, 255)
+        internal val THIN_FRAC = floatArrayOf(1f, 0.85f, 0.65f, 0.45f, 0.25f)
+        internal val THIN_GREEN = intArrayOf(0, 60, 120, 185, 255)
 
         private val locals = ThreadLocal<PencilInk>()
 
@@ -1372,7 +1390,7 @@ class PencilInk {
          * Up to this many further passes over a spot the build is as it was through Build 105;
          * from here the spot goes the rest of the way to full color ([Prep.solid]).
          */
-        private const val SOLID_FROM = 2.5f
+        internal const val SOLID_FROM = 2.5f
 
         /**
          * How much of a pass each pass after the first counts for in the build (the designer, on
@@ -1380,10 +1398,10 @@ class PencilInk {
          * takes about 9 passes at 100%, 15 at 60%, 23 at 30% and 35 at 10%. A starting number, for
          * The designer to tune; the pass counts are kept up to 40 (80 with what is under) so it can be reached.
          */
-        private const val PASS_RATE = 0.5f
+        internal const val PASS_RATE = 0.5f
 
         /** The opacity's holes are worked out for up to 20 further passes, in eighths of a pass. */
-        private const val HOLE_STEPS = 160
+        internal const val HOLE_STEPS = 160
 
         /**
          * How many passes over a spot, the first one counted, make it full color with no spots at
@@ -1571,6 +1589,53 @@ class PencilTexture internal constructor(
 
     private fun prep(ink: PencilInk): PencilInk.Prep = synchronized(this) {
         prep ?: ink.prepare(stroke, scale, ptPerDp, null).also { prep = it }
+    }
+
+    /** The stroke's numbers, worked out once, for the chip to work the stroke's texture out from (item 545). */
+    internal fun numbers(ink: PencilInk): PencilInk.Prep = prep(ink)
+
+    /** Whether any tile of this texture has been worked out. */
+    internal fun begun(): Boolean = synchronized(this) { tiles.isNotEmpty() || empty.isNotEmpty() }
+
+    /**
+     * Takes the stroke's texture as the chip worked it out (item 547): [bytes] is a one channel
+     * picture, [rowBytes] to a row, that holds the stroke's whole box with its top left at
+     * [x], [y]. It is cut into the same tiles [draw] makes; a tile already kept stays.
+     */
+    internal fun adopt(p: PencilInk.Prep, bytes: ByteArray, rowBytes: Int, x: Int, y: Int) {
+        val size = PencilInk.TILE
+        for (ty in Math.floorDiv(p.top, size)..Math.floorDiv(p.bottom - 1, size)) {
+            for (tx in Math.floorDiv(p.left, size)..Math.floorDiv(p.right - 1, size)) {
+                val k = key(tx, ty)
+                if (synchronized(this) { k in empty || tiles.containsKey(k) }) continue
+                val tl = max(tx * size, p.left)
+                val tt = max(ty * size, p.top)
+                val w = min((tx + 1) * size, p.right) - tl
+                val h = min((ty + 1) * size, p.bottom) - tt
+                if (w <= 0 || h <= 0) continue
+                val from = (y + tt - p.top) * rowBytes + (x + tl - p.left)
+                var any = false
+                scan@ for (yy in 0 until h) {
+                    val row = from + yy * rowBytes
+                    for (xx in 0 until w) if (bytes[row + xx].toInt() != 0) {
+                        any = true
+                        break@scan
+                    }
+                }
+                if (!any) {
+                    synchronized(this) { empty.add(k) }
+                    continue
+                }
+                val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ALPHA_8)
+                val rb = bitmap.rowBytes
+                val out = ByteArray(rb * h)
+                for (yy in 0 until h) System.arraycopy(bytes, from + yy * rowBytes, out, yy * rb, w)
+                bitmap.copyPixelsFromBuffer(ByteBuffer.wrap(out))
+                val made = PencilTile(bitmap, tl, tt)
+                synchronized(this) { tiles[k] = made }
+                budget.put(made, made)
+            }
+        }
     }
 
     /**
@@ -1762,6 +1827,27 @@ class PencilKeep(val stroke: PencilStroke, @Volatile private var texture: Pencil
     fun draw(canvas: Canvas, scale: Float, ptPerDp: Float) {
         if (scale <= 0f || ptPerDp <= 0f || stroke.size == 0) return
         textureFor(scale, ptPerDp).draw(canvas, PencilInk.local())
+    }
+
+    /** The stroke's numbers at [scale] pixels per point, for the chip to work the stroke's texture out from (item 545). */
+    internal fun numbers(scale: Float, ptPerDp: Float, ink: PencilInk): PencilInk.Prep = textureFor(scale, ptPerDp).numbers(ink)
+
+    /** Keeps the texture the chip worked out from [p], this keep's own numbers ([numbers]). */
+    internal fun adopt(p: PencilInk.Prep, bytes: ByteArray, rowBytes: Int, x: Int, y: Int) {
+        val now = texture
+        if (now != null && now.scale == p.scale && now.ptPerDp == p.ptPerDp) now.adopt(p, bytes, rowBytes, x, y)
+    }
+
+    /** Whether the texture, if there is one, is for [scale]. */
+    internal fun sized(scale: Float, ptPerDp: Float): Boolean {
+        val now = texture
+        return now == null || (now.scale == scale && now.ptPerDp == ptPerDp)
+    }
+
+    /** Whether tiles are already worked out for [scale]: the stroke is then laid down from them. */
+    internal fun begun(scale: Float, ptPerDp: Float): Boolean {
+        val now = texture
+        return now != null && now.scale == scale && now.ptPerDp == ptPerDp && now.begun()
     }
 
     /** Works the whole texture out for [scale] now, so the stroke goes on its page at once later. */

@@ -362,7 +362,7 @@ fun Drawer(c: HomeColors, state: DrawerState, actions: DrawerActions, onClose: (
                 QualitySwitch(
                     "High quality",
                     if (highQuality) "600 dots per inch" else "300 dots per inch",
-                    "Saves PDFs, pictures and bakes at a higher quality. Files are bigger.",
+                    "Saves and prints PDFs, pictures and bakes at a higher quality. Files are bigger.",
                     c,
                     highQuality,
                 ) {

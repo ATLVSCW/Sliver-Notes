@@ -213,6 +213,16 @@ class AppSettings(context: Context) {
             prefs.edit().putBoolean(KEY_PRESSURE_WIDTH, value).commit()
         }
 
+    /**
+     * Calligraphy's "L/R" switch in the pen panel (item 18.1): true is L, the nib mirrored for a
+     * left hand. R by default.
+     */
+    var calligraphyLeft: Boolean
+        get() = prefs.getBoolean(KEY_CALLIGRAPHY_LEFT, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_CALLIGRAPHY_LEFT, value).commit()
+        }
+
     /** Each pen's color, plain black to start (items 8.4, 106). */
     fun penColor(pen: String): Int = prefs.getInt(
         KEY_PEN_COLOR + pen,
@@ -465,6 +475,17 @@ class AppSettings(context: Context) {
             prefs.edit().putBoolean("highlighter_adjust", value).commit()
         }
 
+    /**
+     * The Highlighter tool's "Tint entire page" (the designer), for both tips, off to start:
+     * while it is on, a touch on a page tints the whole page with the tip's color and opacity
+     * and draws no stroke.
+     */
+    var highlighterTint: Boolean
+        get() = prefs.getBoolean("highlighter_tint", false)
+        set(value) {
+            prefs.edit().putBoolean("highlighter_tint", value).commit()
+        }
+
     /** The fine linen weave, a tap on, tap off switch (sheet 35). */
     var tapeLinen: Boolean
         get() = prefs.getBoolean("tape_linen", false)
@@ -508,6 +529,7 @@ class AppSettings(context: Context) {
         const val KEY_PEN_LEVEL = "pen_level_"
         const val KEY_PEN_COLOR = "pen_color_"
         const val KEY_PRESSURE_WIDTH = "pressure_changes_width"
+        const val KEY_CALLIGRAPHY_LEFT = "calligraphy_left_hand"
         const val KEY_PEN_LINE_STYLE = "pen_line_style_"
         const val KEY_BRUSH_STYLE = "brush_style"
         const val KEY_PENCIL_OPACITY = "pencil_opacity"

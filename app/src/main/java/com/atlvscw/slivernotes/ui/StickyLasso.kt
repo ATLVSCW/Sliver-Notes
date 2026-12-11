@@ -629,7 +629,7 @@ private suspend fun AwaitPointerEventScope.stickyTurn(
 }
 
 private val StickyLassoPurple = Color(0xFF4700B5)
-private val StickyLassoViolet = Color(0xFF7F00FF)
+private val StickyLassoViolet = Color(0xFF7319FF)
 private val StickyMenuDark = Color(0xFF2C2D36)
 private val StickyMenuLight = Color(0xFFEDEDF3)
 

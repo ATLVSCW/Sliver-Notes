@@ -1,5 +1,7 @@
 package com.atlvscw.slivernotes.ui
 
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -545,6 +547,10 @@ fun FolderTile(
         words
     }
     var nameLines by androidx.compose.runtime.remember(folder.name, folder.panel) { androidx.compose.runtime.mutableIntStateOf(1) }
+    // The name and its title panel move up or down together, as set with the Cover box's
+    // slider (item 25): this part of the cover's height away from the middle.
+    val nameShift = (folder.nameY ?: 0.5f) - 0.5f
+    var coverH by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
     // Inside a frame the name is made smaller until it fits on one line, down to 9 sp, and only
     // then goes onto more lines (the designer, Build 341: "it squishes it").
     val nameSize = if (frame != null) framedNameSize(folder.name, nameFont, 13f, 112.dp * frame.nameWidth) else 13f
@@ -570,6 +576,7 @@ fun FolderTile(
                 .padding(if (picked) 3.dp else 0.dp)
                 .clip(RoundedCornerShape(if (picked) TILE_CORNER - 3.dp else TILE_CORNER))
                 .background(fill)
+                .onSizeChanged { coverH = it.height }
                 .tileTaps(onClick, onLongClick),
         ) {
             if (picture != null) {
@@ -594,6 +601,7 @@ fun FolderTile(
                 Box(
                     modifier = Modifier
                         .align(Alignment.Center)
+                        .graphicsLayer { translationY = nameShift * coverH }
                         .fillMaxWidth()
                         .background(Color.Black.copy(alpha = 0.38f)),
                 ) {
@@ -613,7 +621,7 @@ fun FolderTile(
             }
             if (frame != null) {
                 // The title frame, a little taller for each further line of the name.
-                Canvas(modifier = Modifier.fillMaxSize()) {
+                Canvas(modifier = Modifier.fillMaxSize().graphicsLayer { translationY = nameShift * coverH }) {
                     with(TitleFrames) { drawTitleFrame(frame, nameWords, panelFill, stretch = frameStretch(nameLines, nameSize / 13f)) }
                 }
             }
@@ -640,7 +648,9 @@ fun FolderTile(
                     textAlign = TextAlign.Center,
                     onTextLayout = { nameLines = it.lineCount },
                     // Inside a title frame the name keeps to the frame's own width.
-                    modifier = Modifier.align(Alignment.Center).then(if (frame != null) Modifier.width(112.dp * frame.nameWidth) else Modifier),
+                    modifier = Modifier.align(Alignment.Center)
+                        .graphicsLayer { translationY = nameShift * coverH }
+                        .then(if (frame != null) Modifier.width(112.dp * frame.nameWidth) else Modifier),
                 )
             }
             if (picked) PickedBadge()
@@ -703,7 +713,7 @@ fun folderWordColor(color: Int): Color =
 
 /** The 12 folder colors and their word colors, as the prototype draws them (item 47). */
 private val FOLDER_WORDS: Map<Int, Int> = mapOf(
-    0x4700B5 to 0xFFFFFF, 0x7F00FF to 0xFFFFFF, 0xAFA9EC to 0x26215C, 0x5DCAA5 to 0x04342C,
+    0x4700B5 to 0xFFFFFF, 0x7319FF to 0xFFFFFF, 0xAFA9EC to 0x26215C, 0x5DCAA5 to 0x04342C,
     0x97C459 to 0x173404, 0xFAC775 to 0x412402, 0xED93B1 to 0x4B1528, 0x85B7EB to 0x042C53,
     0xF0997B to 0x4A1B0C, 0xB4B2A9 to 0x2C2C2A, 0xCECBF6 to 0x26215C, 0x1D9E75 to 0xFFFFFF,
 )
@@ -847,6 +857,8 @@ fun FirstPageCover(note: NoteItem) {
                 it.nativeCanvas.drawBitmap(pdfCover, null, android.graphics.RectF(0f, 0f, size.width, h), CoverPaint)
             } else {
                 PagePainter.draw(it.nativeCanvas, look, scale)
+                // The page's tint: over the page, under its pictures.
+                PagePainter.tint(it.nativeCanvas, look, scale)
                 // The page's pictures, under its ink as on the page (the designer).
                 note.pictures?.forEach { (pic, small) ->
                     com.atlvscw.slivernotes.note.Pictures.draw(it.nativeCanvas, pic, small, scale, TilePicturePaint)

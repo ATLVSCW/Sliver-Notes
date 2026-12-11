@@ -320,9 +320,11 @@ private fun BookmarkButton(bookmarked: Boolean, onTap: (Rect) -> Unit, onLong: (
         contentAlignment = Alignment.Center,
     ) {
         if (bookmarked) {
-            Icon(SliverIcons.Bookmark, contentDescription = null, tint = SliverColors.SliverPurple, modifier = Modifier.size(24.dp))
+            // Filled mint on a bookmarked page, the same as the side panel's ribbon (item 520).
+            Icon(SliverIcons.Bookmark, contentDescription = null, tint = Color(0xFF30FFC4), modifier = Modifier.size(24.dp))
         }
-        Icon(SliverIcons.BookmarkOutline, contentDescription = if (bookmarked) "Bookmarked" else "Bookmark", tint = ToolbarIcon, modifier = Modifier.size(24.dp))
+        // The outline turns mint too on a bookmarked page, so the whole mark is mint (item 520).
+        Icon(SliverIcons.BookmarkOutline, contentDescription = if (bookmarked) "Bookmarked" else "Bookmark", tint = if (bookmarked) Color(0xFF30FFC4) else ToolbarIcon, modifier = Modifier.size(24.dp))
     }
 }
 

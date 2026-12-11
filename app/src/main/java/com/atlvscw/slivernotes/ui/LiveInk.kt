@@ -8,6 +8,7 @@ import android.graphics.PixelFormat
 import android.graphics.PorterDuff
 import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.RenderNode
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -214,6 +215,8 @@ class LiveLine(
     val mix: LiveMix? = null,
     /** The Highlighter tip (item 15): an even line with flat (square) ends. */
     val flat: Boolean = false,
+    /** Calligraphy: the left hand nib (item 18.1). */
+    val nibLeft: Boolean = false,
 ) {
     internal fun frame(clearAll: Boolean, dirty: FloatArray? = null, standIn: Boolean = false) = LiveFrame(
         clearAll, color, width, xs, ys, n, scale, left, top, pageW, pageH,
@@ -225,6 +228,7 @@ class LiveLine(
         standIn = standIn,
         mix = mix,
         flat = flat,
+        nibLeft = nibLeft,
     )
 
     /** The box in screen pixels around points [from] to n, padded by the ink and a pixel. */
@@ -295,6 +299,8 @@ internal class LiveFrame(
     val mix: LiveMix? = null,
     /** The Highlighter tip: flat (square) ends ([LiveLine.flat]). */
     val flat: Boolean = false,
+    /** Calligraphy: the left hand nib ([LiveLine.nibLeft]). */
+    val nibLeft: Boolean = false,
 ) {
     /** Set by [FrontInk]: the update's number, and which stroke it belongs to. */
     var seq = 0
@@ -339,6 +345,7 @@ internal class LiveFrame(
         halves, dashArcs, dashStyle, ptPerDp, nib, pencil, null, reachPx, tailPx,
         mix = mix,
         flat = flat,
+        nibLeft = nibLeft,
     )
 }
 
@@ -467,6 +474,8 @@ internal class FrontInk private constructor(private val view: SurfaceView) {
         } else {
             val who = if (!param.pump) param else if (param.stroke == backlogStroke) latest else null
             if (who?.pencil != null) {
+                // On a canvas the GPU draws, the GPU works the zoomed Pencil out too (item 564).
+                if (drawZoomChip(canvas, param)) return
                 if (drawSoft(canvas, param)) return
             } else if (param.clearAll) {
                 soft?.eraseColor(0)
@@ -608,6 +617,128 @@ internal class FrontInk private constructor(private val view: SurfaceView) {
         canvas.drawBitmap(piece, bl.toFloat(), bt.toFloat(), softPaint)
         canvas.restoreToCount(count)
         return true
+    }
+
+    // ---- The Pencil while zoomed, on the GPU (item 564) ----
+    //
+    // The same look as [drawSoft]: the Pencil drawn exactly as at 100% and shown bigger and
+    // smoothed. But nothing is worked out on the CPU and no picture is brought back from the
+    // GPU. Each update draws the changed box, and a few pixels around it, at the 100% size into
+    // a small layer of the GPU's own, and that layer is laid on the screen through the zoom,
+    // smoothed. The few pixels around the box are the same ink the screen already shows there,
+    // so the smoothing at the box's edge finds the same neighbors one whole picture would give
+    // it, and no box has an edge of its own. A stroke whose look changed is drawn again tile by
+    // tile here as well, a few at each update, with no workers.
+
+    /** Set when the zoomed Pencil could not be drawn this way; [drawSoft] has it from then on. */
+    private var zoomChipOff = false
+
+    /**
+     * One update of a Pencil stroke while zoomed, drawn by the GPU. False when it cannot be done
+     * this way (the canvas is not the GPU's, or the GPU would not take the Pencil's sums); the
+     * update is then drawn by [drawSoft].
+     */
+    private fun drawZoomChip(canvas: Canvas, param: LiveFrame): Boolean {
+        if (zoomChipOff || !canvas.isHardwareAccelerated || !com.atlvscw.slivernotes.note.PencilChip.works) return false
+        val w = view.width
+        val h = view.height
+        if (w <= 0 || h <= 0) return false
+        val depth = canvas.saveCount
+        try {
+            dropSoft()
+            if (!param.pump) {
+                if (param.clearAll) canvas.drawColor(0, PorterDuff.Mode.CLEAR)
+                zoomChipBox(canvas, param, param, param.dirty, if (param.standIn) stripFor(param) else null, w, h)
+            }
+            if (param.stroke != backlogStroke) {
+                dropBacklog()
+                backlogStroke = param.stroke
+                latest = null
+            }
+            if (!param.pump) latest = param
+            param.restyle?.let { fillBacklog(param, it) }
+            val from = latest ?: return true
+            // Tiles the workers still hold from before are not used here: they are drawn again below.
+            while (true) {
+                val d = done.poll() ?: break
+                d.picture?.recycle()
+                if (d.gen != gen) continue
+                inWork--
+                backlog.add(d.box)
+            }
+            if (retry.isNotEmpty()) {
+                backlog.addAll(retry)
+                retry.clear()
+            }
+            // A stroke whose look changed: its tiles, the nearest to the pen first, as it is now.
+            var tiles = 0
+            while (tiles < ZOOM_CHIP_TILES && backlog.isNotEmpty()) {
+                zoomChipBox(canvas, from, param, backlog.removeAt(backlog.size - 1), null, w, h)
+                tiles++
+            }
+            return true
+        } catch (e: Throwable) {
+            canvas.restoreToCount(depth)
+            zoomChipOff = true
+            Log.w("LiveInk", "the zoomed Pencil is drawn the old way: the GPU could not draw it", e)
+            return false
+        } finally {
+            val left = backlog.isNotEmpty() || retry.isNotEmpty() || inWork > 0
+            if (left) backlogLeft = true else if (param.seq >= restyleSeq) backlogLeft = false
+            doneSeq = param.seq
+        }
+    }
+
+    /**
+     * Draws [box] of the layer again while zoomed (in the pages' own 100% measures): the finished
+     * strokes still on the layer, then the stroke [f] as it is now, at the 100% size on a layer
+     * of the GPU's, laid on the screen through the zoom and place of [space], smoothed. [strip]:
+     * a straightened line's stand-in, laid along the line in place of its worked out ink.
+     */
+    private fun zoomChipBox(canvas: Canvas, f: LiveFrame, space: LiveFrame, box: FloatArray, strip: Strip?, w: Int, h: Int) {
+        if (box[2] <= box[0] || box[3] <= box[1]) return
+        val z = space.zoom
+        val sx = space.shiftX
+        val sy = space.shiftY
+        // The changed part on the screen, a little more of it, in whole pixels,
+        val dl = max(0, floor(sx + (box[0] - ZOOM_CHIP_PAD) * z).toInt())
+        val dt = max(0, floor(sy + (box[1] - ZOOM_CHIP_PAD) * z).toInt())
+        val dr = min(w, ceil(sx + (box[2] + ZOOM_CHIP_PAD) * z).toInt())
+        val db = min(h, ceil(sy + (box[3] + ZOOM_CHIP_PAD) * z).toInt())
+        if (dr <= dl || db <= dt) return
+        // and the 100% pixels under it, with one more around for the smoothing.
+        val bl = floor((dl - sx) / z).toInt() - 1
+        val bt = floor((dt - sy) / z).toInt() - 1
+        val br = ceil((dr - sx) / z).toInt() + 1
+        val bb = ceil((db - sy) / z).toInt() + 1
+        if (br <= bl || bb <= bt) return
+        val around = floatArrayOf(bl.toFloat(), bt.toFloat(), br.toFloat(), bb.toFloat())
+        // Let go by the layer's own list of steps once that is drawn.
+        val node = RenderNode("zoomed pencil")
+        node.setPosition(bl, bt, br, bb)
+        // A layer of its own at the 100% size: the GPU lays it down through the zoom, smoothed.
+        node.setUseCompositingLayer(true, null)
+        val on = node.beginRecording(br - bl, bb - bt)
+        try {
+            on.translate(-bl.toFloat(), -bt.toFloat())
+            for (u in f.under) {
+                if (!reaches(u, around)) continue
+                if (u.pencil != null) painter.drawKept(on, u, around) else painter.draw(on, u.boxed(around), clear = false)
+            }
+            if (strip != null) drawStandIn(on, f, strip) else painter.draw(on, f.boxed(around), clear = false)
+        } finally {
+            node.endRecording()
+        }
+        val count = canvas.save()
+        try {
+            canvas.clipRect(dl.toFloat(), dt.toFloat(), dr.toFloat(), db.toFloat())
+            canvas.drawColor(0, PorterDuff.Mode.CLEAR)
+            canvas.translate(sx, sy)
+            canvas.scale(z, z)
+            canvas.drawRenderNode(node)
+        } finally {
+            canvas.restoreToCount(count)
+        }
     }
 
     /**
@@ -1200,6 +1331,12 @@ internal class FrontInk private constructor(private val view: SurfaceView) {
         /** and the most memory its 100% picture may take; past it the Pencil is drawn as in Build 122. */
         private const val SOFT_MAX_BYTES = 96L * 1024 * 1024
 
+        /** The zoomed Pencil on the GPU: how far past the changed box the screen is drawn again, in 100% pixels, */
+        private const val ZOOM_CHIP_PAD = 2f
+
+        /** and how many tiles of a stroke whose look changed are drawn again at one update. */
+        private const val ZOOM_CHIP_TILES = 2
+
         private val NO_POINTS = FloatArray(0)
         private val NO_BOX = floatArrayOf(0f, 0f, 0f, 0f)
 
@@ -1270,7 +1407,11 @@ internal class LivePainter {
         if (pencilStroke != null) {
             // The Pencil: its texture in this box, pixel for pixel as its page will have it. Its
             // opacity is holes, never a paler color, so there is no see-through layer.
-            pencil.drawClip(canvas, pencilStroke, f.scale, f.ptPerDp, floatArrayOf(cx0, cy0, cx1, cy1))
+            val box = floatArrayOf(cx0, cy0, cx1, cy1)
+            // The chip draws it where it can (the layer at 100%); the old way everywhere else (item 553).
+            if (!com.atlvscw.slivernotes.note.PencilChip.live(canvas, pencil, pencilStroke, f.scale, f.ptPerDp, box)) {
+                pencil.drawClip(canvas, pencilStroke, f.scale, f.ptPerDp, box)
+            }
             canvas.restore()
             return
         }
@@ -1380,7 +1521,7 @@ internal class LivePainter {
         path.rewind()
         if (n == 0) return
         if (n == 1) {
-            nibs.outline(path, xs, ys, halves, 0, 1, 1f, f.ptPerDp)
+            nibs.outline(path, xs, ys, halves, 0, 1, 1f, f.ptPerDp, f.nibLeft)
             return
         }
         for (i in 1 until n) {
@@ -1389,7 +1530,7 @@ internal class LivePainter {
             if (max(xs[i - 1], xs[i]) + r < cx0 || min(xs[i - 1], xs[i]) - r > cx1 ||
                 max(ys[i - 1], ys[i]) + r < cy0 || min(ys[i - 1], ys[i]) - r > cy1
             ) continue
-            nibs.piece(path, xs, ys, halves, i, 1f, f.ptPerDp)
+            nibs.piece(path, xs, ys, halves, i, 1f, f.ptPerDp, f.nibLeft)
         }
     }
 

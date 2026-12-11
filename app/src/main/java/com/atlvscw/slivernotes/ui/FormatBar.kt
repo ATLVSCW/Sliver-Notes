@@ -107,7 +107,7 @@ private val BoxSub = Color(0xFFA9AABB)
 private val BoxTrack = Color(0xFF5A5B66)
 private val BoxTrackEdge = Color(0xFF8D8E99)
 private val BoxTrackEmpty = Color(0xFF3A3B45)
-private val BoxViolet = Color(0xFF7F00FF)
+private val BoxViolet = Color(0xFF7319FF)
 private val BoxLine = Color(0x33F2F2F7)
 
 /**

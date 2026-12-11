@@ -116,7 +116,7 @@ import kotlin.math.roundToInt
  */
 
 private val StripFill = Color(0xFF2C2D36)
-private val StripViolet = Color(0xFF7F00FF)
+private val StripViolet = Color(0xFF7319FF)
 private val BarDim = Color(0xFF7A5BB5)
 private val RecRed = Color(0xFFE0245E)
 private val ButtonGray = Color(0xFF8E90A2)

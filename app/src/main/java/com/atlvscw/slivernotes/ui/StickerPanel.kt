@@ -103,7 +103,7 @@ private val StickerEdge = Color(0xFF4700B5)
 private val StickerWords = Color(0xFFEDEDF3)
 private val StickerDim = Color(0xFF8D8E99)
 private val StickerSquare = Color(0xFF43444F)
-private val StickerViolet = Color(0xFF7F00FF)
+private val StickerViolet = Color(0xFF7319FF)
 
 /**
  * The keyboard sticker button's icon (the designer): a clipboard outline with

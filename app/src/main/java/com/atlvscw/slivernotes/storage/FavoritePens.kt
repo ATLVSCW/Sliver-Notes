@@ -25,6 +25,8 @@ data class FavoritePen(
     val taper: Int,
     val mixing: Boolean,
     val pressure: Boolean,
+    /** Calligraphy: the "L/R" switch is on L (item 18.1). */
+    val left: Boolean = false,
 ) {
     /** True when [other] is the same pen with the same settings, for the settings this pen has. */
     fun sameAs(other: FavoritePen): Boolean {
@@ -35,6 +37,7 @@ data class FavoritePen(
                 (lineStyle >= 2 || tilt == other.tilt)
             Pens.BRUSH -> brushStyle == other.brushStyle && brushOpacity == other.brushOpacity &&
                 mixing == other.mixing && (brushStyle != 0 || taper == other.taper)
+            Pens.CALLIGRAPHY -> pressure == other.pressure && left == other.left
             else -> pressure == other.pressure
         }
     }
@@ -52,6 +55,7 @@ data class FavoritePen(
         .put("taper", taper)
         .put("paint_mixing", mixing)
         .put("pressure_changes_width", pressure)
+        .put("left_hand", left)
 
     companion object {
         private const val OPAQUE = 0xFF000000.toInt()
@@ -70,6 +74,7 @@ data class FavoritePen(
             taper = settings.brushTaper,
             mixing = settings.paintMixing,
             pressure = settings.pressureWidth,
+            left = settings.calligraphyLeft,
         )
 
         fun from(id: String, o: JSONObject): FavoritePen? {
@@ -90,6 +95,7 @@ data class FavoritePen(
                 taper = o.optInt("taper", 1),
                 mixing = o.optBoolean("paint_mixing", false),
                 pressure = o.optBoolean("pressure_changes_width", false),
+                left = o.optBoolean("left_hand", false),
             )
         }
     }
@@ -173,6 +179,7 @@ object FavoritePens {
             }
             else -> settings.pressureWidth = f.pressure
         }
+        if (f.pen == Pens.CALLIGRAPHY) settings.calligraphyLeft = f.left
     }
 
     private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

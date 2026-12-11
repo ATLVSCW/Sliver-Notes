@@ -28,7 +28,7 @@ import androidx.compose.ui.unit.sp
  * Only this pop-up shows until a folder is chosen; there is no Skip.
  */
 @Composable
-fun FolderPopup(title: String, buttonText: String, darkMode: Boolean, onOpenFiles: () -> Unit) {
+fun FolderPopup(title: String, buttonText: String, darkMode: Boolean, onOpenFiles: () -> Unit, note: String? = null) {
     val screen = if (darkMode) SliverColors.HomeDark else SliverColors.HomeLight
     val outline = if (darkMode) SliverColors.BrightViolet else SliverColors.SliverPurple
     val titleColor = if (darkMode) SliverColors.BrightViolet else SliverColors.SliverPurple
@@ -50,6 +50,11 @@ fun FolderPopup(title: String, buttonText: String, darkMode: Boolean, onOpenFile
                 .padding(24.dp),
         ) {
             Text(text = title, color = titleColor, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            // What the folder holds, on the first launch only (the designer, item 512).
+            if (note != null) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(text = note, color = words, fontSize = 15.sp)
+            }
             Spacer(modifier = Modifier.height(24.dp))
             Box(
                 modifier = Modifier

@@ -61,11 +61,11 @@ object PdfAssets {
     fun cacheFile(context: Context, sha: String) = File(File(context.cacheDir, "pdf"), "$sha.pdf")
 
     /**
-     * Most room the copies of imported PDFs may take in the cache (the designer: 4 GB after
-     * all the notes were moved over). Every note keeps its PDF inside its own file, so a copy that is
+     * Most room the copies of imported PDFs may take in the cache: 4 GB (the designer, item 510;
+     * it was 2 GB, item 282). Every note keeps its PDF inside its own file, so a copy that is
      * removed is made again from the note the next time the note needs it.
      */
-    private const val CACHE_LIMIT = 2L * 1024 * 1024 * 1024
+    private const val CACHE_LIMIT = 4L * 1024 * 1024 * 1024
 
     /** A copy used this recently is never removed (an import or a note may be about to use it). */
     private const val RECENT_MS = 10 * 60 * 1000L
@@ -85,7 +85,7 @@ object PdfAssets {
     }
 
     /**
-     * Keeps the copies of imported PDFs under 2 GB (the designer): while they take more, the
+     * Keeps the copies of imported PDFs under 4 GB (the designer): while they take more, the
      * copy used longest ago is removed first, then the next oldest, until they fit. Never the
      * copy of a PDF in [keep] (an open note's), and never one used in the last 10 minutes.
      */

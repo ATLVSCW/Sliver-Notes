@@ -110,6 +110,11 @@ data class PageLook(
     val pdf: String? = null,
     /** Which page of that PDF, starting at 0. */
     val pdfPage: Int = 0,
+    /**
+     * The page's tint (the designer: "Tint entire page"): a see-through color laid over the whole
+     * page and its PDF as the Highlighter's ink is, under the page's pictures. 0 when it has none.
+     */
+    val tint: Int = 0,
 )
 
 /**
@@ -148,6 +153,7 @@ class Manifest private constructor(val json: JSONObject) {
                 ?: parseColor(defaults?.optString("pageColor")) ?: parseColor(NoteFormat.DEFAULT_PAGE_COLOR)!!,
             lineColor = parseColor(page.optString("lineColor"))
                 ?: parseColor(defaults?.optString("lineColor")) ?: parseColor(NoteFormat.DEFAULT_LINE_COLOR)!!,
+            tint = parseColor(page.optString("tint")) ?: 0,
         )
     }
 

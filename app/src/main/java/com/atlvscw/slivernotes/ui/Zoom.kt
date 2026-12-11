@@ -486,6 +486,11 @@ internal fun Modifier.pinchZoom(
      * pulled the page up and down). Such a touch never moves the pages.
      */
     taken: (Long) -> Boolean = { false },
+    /**
+     * Whether the pen, alone on the screen, moves the pages sideways too, as one finger does
+     * (read mode and a read-only note, where the pen never draws; the designer, item 516).
+     */
+    penPans: () -> Boolean = { false },
     onSettled: (snap: Boolean) -> Unit,
 ): Modifier = pointerInput(state, list) {
     val slop = viewConfiguration.touchSlop
@@ -534,7 +539,13 @@ internal fun Modifier.pinchZoom(
         }
         while (true) {
             val event = awaitPointerEvent(PointerEventPass.Initial)
-            val fingers = event.changes.filter { it.pressed && it.type == PointerType.Touch }
+            // The pen alone, where it only moves the pages: it pulls them like one finger.
+            val penAlone = penPans() && event.changes.count { it.pressed } == 1 &&
+                event.changes.first { it.pressed }.type == PointerType.Stylus
+            // Touches sent by another app through Android's accessibility service come marked
+            // "unknown"; they pinch and move the pages as fingers do (item 540).
+            val fingers = if (penAlone) event.changes.filter { it.pressed }
+            else event.changes.filter { it.pressed && (it.type == PointerType.Touch || it.type == PointerType.Unknown) }
             if (event.changes.none { it.pressed }) {
                 pairEnded()
                 state.twoFingers = false
@@ -549,7 +560,7 @@ internal fun Modifier.pinchZoom(
                 break
             }
             // While the pen is down, a resting hand moves nothing.
-            val penDown = event.changes.any { it.pressed && it.type != PointerType.Touch }
+            val penDown = !penAlone && event.changes.any { it.pressed && it.type != PointerType.Touch && it.type != PointerType.Unknown }
             if (locked.value || penDown || fingers.isEmpty() || fingers.size > 2) {
                 pairEnded()
                 idA = -1L
@@ -585,7 +596,7 @@ internal fun Modifier.pinchZoom(
                 val dx = cross - lastX
                 lastX = cross
                 // At any zoom the pages can be pulled away from the side edges ([ZoomState.crossPull]).
-                if (fingerDraws.value || sideOff) continue
+                if ((fingerDraws.value && !penAlone) || sideOff) continue
                 if (!panning) {
                     moved += dx
                     mainMoved += main - lastMain

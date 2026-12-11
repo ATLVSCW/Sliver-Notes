@@ -155,9 +155,11 @@ object InkPages {
     /**
      * Draws [list] onto a canvas whose origin is the top left of a page [zoomWidth] pixels wide:
      * the outline pens at that sharpness, the Pencil as at [baseWidthPx] and shown bigger and
-     * smoothed ([drawPencilBigger]), in the order they were written. Ink thread only.
+     * smoothed ([drawPencilBigger]), in the order they were written. [canvas] draws on [bitmap],
+     * whose top left is that page's pixel [left], [top]: a row of strokes with a Smooth
+     * Paintbrush stroke among them is painted by the chip ([chipRun]). Ink thread only.
      */
-    private fun drawSharp(canvas: Canvas, list: List<InkShape>, look: PageLook, baseWidthPx: Int, zoomWidth: Float) {
+    private fun drawSharp(canvas: Canvas, bitmap: Bitmap, left: Int, top: Int, list: List<InkShape>, look: PageLook, baseWidthPx: Int, zoomWidth: Float) {
         val sharpScale = zoomWidth / look.width
         val baseScale = baseWidthPx / look.width
         val bigger = zoomWidth / baseWidthPx
@@ -170,8 +172,10 @@ object InkPages {
             if (pencil) {
                 // One stroke at a time, so a stroke added later (a patch) comes out the very same
                 // as when the whole picture is made again.
+                // The textures are the 100% size's: the chip works out any that are missing (item 548).
+                PencilChip.warm(run, baseScale, InkShapes.ptPerDp)
                 for (shape in run) drawPencilBigger(canvas, shape, baseScale, bigger)
-            } else {
+            } else if (run.none { it.brush } || !chipRun(canvas, bitmap, left, top, run, sharpScale)) {
                 InkShapes.draw(canvas, run, sharpScale, fill)
             }
             i = j
@@ -250,7 +254,7 @@ object InkPages {
             val canvas = Canvas(bitmap)
             canvas.translate(-l.toFloat(), -t.toFloat())
             val near = kept.filter { it.right * scale >= l && it.left * scale <= r && it.bottom * scale >= t && it.top * scale <= b }
-            drawSharp(canvas, near, look, widthPx, zoomWidth)
+            drawSharp(canvas, bitmap, l, t, near, look, widthPx, zoomWidth)
             val before = synchronized(sharp) { sharp.put(pk, SharpTile(bitmap, zoomWidth, widthPx, l, t)) }
             if (before != null) settle(before.bitmap)
             main.post { sharpVersions[pk] = (sharpVersions[pk] ?: 0) + 1 }
@@ -293,7 +297,7 @@ object InkPages {
                 // Undo pieces: the box as it is before the stroke.
                 val was = if (take != null) copyOf(side) else null
                 canvas.translate(-l.toFloat(), -t.toFloat())
-                drawSharp(canvas, listOf(shape), look, widthPx, tile.zoomWidth)
+                drawSharp(canvas, side, l, t, listOf(shape), look, widthPx, tile.zoomWidth)
                 if (was != null && take != null) {
                     take.sharp = compact(was, side, 0, 0, x, y)
                     take.sharpTarget = tile.bitmap
@@ -309,7 +313,7 @@ object InkPages {
         val was = if (take != null) grab(tile.bitmap, l - tile.left, t - tile.top, r - l, b - t) else null
         val canvas = Canvas(tile.bitmap)
         canvas.translate(-tile.left.toFloat(), -tile.top.toFloat())
-        drawSharp(canvas, listOf(shape), look, widthPx, tile.zoomWidth)
+        drawSharp(canvas, tile.bitmap, tile.left, tile.top, listOf(shape), look, widthPx, tile.zoomWidth)
         if (was != null && take != null) {
             take.sharp = compact(was, tile.bitmap, l - tile.left, t - tile.top, l - tile.left, t - tile.top)
             take.sharpTarget = tile.bitmap
@@ -334,7 +338,7 @@ object InkPages {
         val near = all.filter { it.right >= dirty[0] && it.left <= dirty[2] && it.bottom >= dirty[1] && it.top <= dirty[3] }
         val canvas = Canvas(piece)
         canvas.translate(-l.toFloat(), -t.toFloat())
-        drawSharp(canvas, near, look, tile.baseWidthPx, tile.zoomWidth)
+        drawSharp(canvas, piece, l, t, near, look, tile.baseWidthPx, tile.zoomWidth)
         settle(tile.bitmap)
         Canvas(tile.bitmap).drawBitmap(piece, (l - tile.left).toFloat(), (t - tile.top).toFloat(), replace)
         piece.recycle()
@@ -450,8 +454,8 @@ object InkPages {
      * Puts every waiting stroke on its page's picture, then shows them all in one go, so the live
      * layer can be handed over for all of them at once. Ink thread only.
      */
-    private fun flush() {
-        if (pending.isEmpty()) return
+    private fun flush(post: Boolean = true): (() -> Unit)? {
+        if (pending.isEmpty()) return null
         val batch = ArrayList(pending)
         pending.clear()
         val laid = ArrayList<Patch>()
@@ -466,17 +470,24 @@ object InkPages {
                 dropPictures(p.pk)
             }
         }
-        show(true) {
+        val run: () -> Unit = {
             commit(laid)
             for (p in batch) versions[p.pk] = (versions[p.pk] ?: 0) + 1
             for (p in batch) p.onShown()
         }
+        // Not shown here ([post] false): the caller shows them in the same go as its own stroke.
+        if (!post) return run
+        show(true, run)
+        return null
     }
 
     private fun pageKey(note: String, pageId: String) = "$note/$pageId"
 
     /** Earlier Pencil strokes as [UnderField] needs them, by stroke ID, so each is read only once. */
     private val underStrokes = LruCache<Long, UnderStroke>(4096)
+
+    /** Paintbrush strokes as [UnderField] needs them, by stroke ID (item 560). */
+    private val underPaints = LruCache<Long, UnderPaint>(4096)
 
     /**
      * What a Pencil stroke about to be written on this page has under it: the page's Pencil
@@ -487,9 +498,23 @@ object InkPages {
      */
     fun underField(session: NoteSession, pageId: String, color: Int, ptPerDp: Float): UnderField? {
         val page = synchronized(held) { held.get(pageKey(session.inkKey, pageId)) } ?: return null
-        val list = ArrayList<UnderStroke>()
+        val list = ArrayList<UnderLayer>()
+        var pencil = false
         for (item in page.itemsList) {
-            if (item.kindCase != Item.KindCase.STROKE || item.stroke.tool != Pens.PENCIL) continue
+            if (item.kindCase != Item.KindCase.STROKE) continue
+            // Paint over Pencil (item 560): any Paintbrush stroke, in the page's order, takes the
+            // Pencil laid before it out of the count where it covers it.
+            if (item.stroke.tool == Pens.BRUSH) {
+                var p = underPaints.get(item.id)
+                if (p != null && p.from !== item.stroke) p = null
+                if (p == null) {
+                    p = UnderPaint.of(item.stroke) ?: continue
+                    underPaints.put(item.id, p)
+                }
+                list.add(p)
+                continue
+            }
+            if (item.stroke.tool != Pens.PENCIL) continue
             if (((item.stroke.color xor color) and 0x00FFFFFF) != 0) continue
             var u = underStrokes.get(item.id)
             // Read again when the eraser has been over the stroke since (or an erase was undone).
@@ -499,9 +524,18 @@ object InkPages {
                 underStrokes.put(item.id, u)
             }
             list.add(u)
+            pencil = true
         }
-        return if (list.isEmpty()) null else UnderField(list)
+        if (!pencil) return null
+        // The field of the stroke before, on this page in this color, hands over what still holds (item 559).
+        val key = "${pageKey(session.inkKey, pageId)}/${color and 0x00FFFFFF}/$ptPerDp"
+        val field = UnderField(list, underKept.get(key))
+        underKept.put(key, field)
+        return field
     }
+
+    /** The last [underField] for each page and color, so the next stroke starts from it (item 559). */
+    private val underKept = LruCache<String, UnderField>(16)
 
     /**
      * Paint mixing (item 18.3.4; the designer): the ink already on the page's picture [widthPx]
@@ -629,7 +663,7 @@ object InkPages {
             val kept = shapesOf(pk) ?: return@withContext null
             if (kept.none { !it.glaze }) return@withContext null
             ensureActive()
-            draw(kept, look, widthPx)?.also { pictures.put(k, it) }
+            draw(kept, look, widthPx, pk)?.also { pictures.put(k, it) }
         }
     }
 
@@ -671,6 +705,7 @@ object InkPages {
         }
         executor.execute {
             var pencil = false
+            var waited: (() -> Unit)? = null
             val laid = ArrayList<Patch>()
             try {
                 val shape = if (item.kindCase == Item.KindCase.STROKE && InkShapes.builds(item.stroke)) {
@@ -683,14 +718,22 @@ object InkPages {
                 if (shape != null && shape.pencil != null) {
                     // The Pencil's texture is worked out now, while the live layer still shows
                     // the stroke; if another stroke is being written, it then waits (see [holding]).
-                    if (widthPx > 0) InkShapes.warm(shape, widthPx / look.width)
+                    // The chip works it out (item 548); the old way then fills in whatever the chip did not take.
+                    if (widthPx > 0) {
+                        PencilChip.warm(listOf(shape), widthPx / look.width, InkShapes.ptPerDp)
+                        InkShapes.warm(shape, widthPx / look.width)
+                    }
                     if (holding) {
                         pending.add(Pending(pk, shape, look, widthPx, onShown, take))
                         return@execute
                     }
                 }
-                // Strokes go on their pages in the order they were written.
-                flush()
+                // Strokes go on their pages in the order they were written. The Pencil strokes
+                // that waited are shown in the same go as this one when it is handed over the
+                // same way, so the live layer lets go of all of them at once (the designer: the
+                // waiting strokes flashed darker for a frame when the pen rested; they were on
+                // their page a moment before the last stroke was, with the live layer still on).
+                waited = flush(post = !pencil)
                 if (shape != null && shape.glaze) {
                     // The Highlighter: it only joins the page's shapes; the
                     // page lays it on, multiplied, when it is told to draw again below.
@@ -713,7 +756,9 @@ object InkPages {
                 unkeep(pk)
                 dropPictures(pk)
             }
+            val first = waited
             show(pencil) {
+                first?.invoke()
                 commit(laid)
                 versions[pk] = (versions[pk] ?: 0) + 1
                 onShown()
@@ -774,7 +819,7 @@ object InkPages {
         for (other in pictures.snapshot().keys) if (other.startsWith("$pk/") && other != k) pictures.remove(other)
         val old = pictures.get(k)
         if (old == null) {
-            if (widthPx > 0) draw(all, look, widthPx)?.let { pictures.put(k, it) }
+            if (widthPx > 0) draw(all, look, widthPx, pk)?.let { pictures.put(k, it) }
             return
         }
         val scale = widthPx / look.width
@@ -801,8 +846,7 @@ object InkPages {
                 }
                 // Undo pieces: the box as it is before the stroke.
                 val was = if (take != null) copyOf(side) else null
-                canvas.translate(-box[0].toFloat(), -box[1].toFloat())
-                InkShapes.draw(canvas, listOf(shape), scale, fill)
+                paintInk(side, box[0], box[1], listOf(shape), scale)
                 if (was != null && take != null) {
                     take.base = compact(was, side, 0, 0, box[0], box[1])
                     take.widthPx = widthPx
@@ -819,9 +863,7 @@ object InkPages {
             // are under the live stroke until the page has it.
             settle(old.bitmap)
             val was = if (take != null) grab(old.bitmap, box[0] - old.left, box[1] - old.top, box[2] - box[0], box[3] - box[1]) else null
-            val canvas = Canvas(old.bitmap)
-            canvas.translate(-old.left.toFloat(), -old.top.toFloat())
-            InkShapes.draw(canvas, listOf(shape), scale, fill)
+            paintInk(old.bitmap, old.left, old.top, listOf(shape), scale)
             if (was != null && take != null) {
                 take.base = compact(was, old.bitmap, box[0] - old.left, box[1] - old.top, box[0], box[1])
                 take.widthPx = widthPx
@@ -840,8 +882,7 @@ object InkPages {
         // Undo pieces: the stroke's box before the stroke, empty where the old picture did not reach.
         val was = if (take != null) grab(old.bitmap, box[0] - old.left, box[1] - old.top, box[2] - box[0], box[3] - box[1]) else null
         canvas.drawBitmap(old.bitmap, (old.left - l).toFloat(), (old.top - t).toFloat(), null)
-        canvas.translate(-l.toFloat(), -t.toFloat())
-        InkShapes.draw(canvas, listOf(shape), scale, fill)
+        paintInk(bitmap, l, t, listOf(shape), scale)
         if (was != null && take != null) {
             take.base = compact(was, bitmap, box[0] - l, box[1] - t, box[0], box[1])
             take.widthPx = widthPx
@@ -1167,6 +1208,9 @@ object InkPages {
 
     /** All pieces together stay under this; the oldest go first. */
     private const val PIECE_BUDGET = 96L * 1024 * 1024
+
+    /** How many pixels of Pencil strokes have their tiles worked out in one step after a page was shown ([warmLater]). */
+    private const val WARM_PIXELS = 4L * 1024 * 1024
 
     /** The side of one kept square, in pixels. */
     private const val CELL = 128
@@ -1724,6 +1768,15 @@ object InkPages {
     }
 
     /**
+     * The page's own look changed (its tint): the page and its thumbnail are drawn again. Its ink
+     * picture stays as it is. Main thread.
+     */
+    fun lookChanged(session: NoteSession, pageId: String) {
+        val pk = pageKey(session.inkKey, pageId)
+        versions[pk] = (versions[pk] ?: 0) + 1
+    }
+
+    /**
      * The page's items become [items] when only its typed text changed (item 69): typed text is
      * drawn from its items each time the page is drawn, so the ink picture stays as it is. Saved
      * at once (hard rule A2), and the page is drawn again. Its own copy of [setPictures]. A page
@@ -1814,9 +1867,7 @@ object InkPages {
             return
         }
         val near = all.filter { it.right >= dirty[0] && it.left <= dirty[2] && it.bottom >= dirty[1] && it.top <= dirty[3] }
-        val canvas = Canvas(piece)
-        canvas.translate(-l.toFloat(), -t.toFloat())
-        InkShapes.draw(canvas, near, scale, fill)
+        paintInk(piece, l, t, near, scale)
         settle(old.bitmap)
         Canvas(old.bitmap).drawBitmap(piece, (l - old.left).toFloat(), (t - old.top).toFloat(), replace)
         piece.recycle()
@@ -1830,6 +1881,8 @@ object InkPages {
         synchronized(sharp) { sharp.keys.removeAll { it.startsWith(prefix) } }
         synchronized(states) { states.keys.removeAll { it.startsWith(prefix) } }
         executor.execute {
+            // Its pages' tiles still to be worked out are not wanted any more (item 561).
+            warmLists.removeAll { it.first.startsWith(prefix) }
             dropPieces { it.startsWith(prefix) }
             glazes.keys.removeAll { it.startsWith(prefix) }
             for (k in shapes.snapshot().keys) if (k.startsWith(prefix)) unkeep(k)
@@ -1845,6 +1898,7 @@ object InkPages {
         held.remove(pk)
         synchronized(states) { states.remove(pk) }
         executor.execute {
+            warmLists.removeAll { it.first == pk }
             dropPieces { it == pk }
             unkeep(pk)
             dropPictures(pk)
@@ -1855,6 +1909,137 @@ object InkPages {
         dropSharp(pk)
         val prefix = "$pk/"
         for (k in pictures.snapshot().keys) if (k.startsWith(prefix)) pictures.remove(k)
+    }
+
+    /** How many runs of strokes the chip painted in the last [paintInk]. Ink thread only. */
+    private var chipRuns = 0
+
+    /**
+     * Paints [list] into [bitmap], whose top left is the page pixel [left], [top], at [scale]
+     * pixels per point, over what the bitmap holds, in the order written (item 527). Strokes in
+     * a row that are not the Pencil's, with a Smooth Paintbrush stroke among them, are painted
+     * by the chip ([ChipPaint]) on a picture of their own that is then laid
+     * on, which gives the same picture as painting them one by one. Everything else, and any
+     * row the chip could not paint, is painted as before ([InkShapes.draw]). Ink thread only.
+     */
+    private fun paintInk(bitmap: Bitmap, left: Int, top: Int, list: List<InkShape>, scale: Float, straight: Boolean = false) {
+        chipRuns = 0
+        val canvas = Canvas(bitmap)
+        canvas.translate(-left.toFloat(), -top.toFloat())
+        // Pencil strokes with no texture yet get it from the chip, all at once (item 547). A
+        // whole page drawn for the first time ([straight]) has them painted straight onto it
+        // instead, which is sooner (item 552).
+        if (!straight) PencilChip.warm(list, scale, InkShapes.ptPerDp)
+        if (list.none { it.brush || (straight && it.pencil != null) }) {
+            InkShapes.draw(canvas, list, scale, fill)
+            return
+        }
+        val n = list.size
+        var from = 0
+        while (from < n) {
+            val pencil = list[from].pencil != null
+            var brushed = list[from].brush
+            var to = from + 1
+            while (to < n && (list[to].pencil != null) == pencil) {
+                if (list[to].brush) brushed = true
+                to++
+            }
+            val run = if (from == 0 && to == n) list else list.subList(from, to)
+            if (pencil && straight) pencilRun(canvas, bitmap, left, top, run, scale)
+            else if (pencil || !brushed || !chipRun(canvas, bitmap, left, top, run, scale)) InkShapes.draw(canvas, run, scale, fill)
+            from = to
+        }
+    }
+
+    /**
+     * One row of Pencil strokes for a whole page ([paintInk], item 552). The chip paints the
+     * strokes that have no tiles yet straight onto the page; a stroke that has its tiles, and
+     * any stroke the chip could not paint, is laid down as before.
+     */
+    private fun pencilRun(canvas: Canvas, bitmap: Bitmap, left: Int, top: Int, run: List<InkShape>, scale: Float) {
+        val ptPerDp = InkShapes.ptPerDp
+        val n = run.size
+        var from = 0
+        while (from < n) {
+            val chip = PencilChip.takes(run[from], scale, ptPerDp)
+            var to = from + 1
+            while (to < n && PencilChip.takes(run[to], scale, ptPerDp) == chip) to++
+            val part = run.subList(from, to)
+            val done = if (chip) PencilChip.paint(canvas, bitmap, left, top, part, scale, ptPerDp) else 0
+            if (done < part.size) InkShapes.draw(canvas, part.subList(done, part.size), scale, fill)
+            from = to
+        }
+    }
+
+    /** Pages painted straight by the chip whose Pencil tiles are still to be worked out, the newest last (ink thread only). */
+    private val warmLists = ArrayList<Triple<String, List<InkShape>, Float>>()
+    private var warming = false
+
+    /**
+     * After a whole page was painted straight by the chip, its Pencil strokes' tiles are worked
+     * out a few at a time, between the ink thread's other jobs, so the first erase, Undo or
+     * zoom on the page finds them there (item 552). Only the newest two pages are kept waiting.
+     */
+    private fun warmLater(pk: String, list: List<InkShape>, scale: Float) {
+        val ptPerDp = InkShapes.ptPerDp
+        val todo = list.filter { PencilChip.takes(it, scale, ptPerDp) }
+        if (todo.isEmpty()) return
+        warmLists.add(Triple(pk, todo, scale))
+        while (warmLists.size > 2) warmLists.removeAt(0)
+        if (!warming) {
+            warming = true
+            executor.execute { warmStep() }
+        }
+    }
+
+    private fun warmStep() {
+        val now = warmLists.lastOrNull()
+        if (now == null) {
+            warming = false
+            return
+        }
+        val more = try {
+            PencilChip.warm(now.second, now.third, InkShapes.ptPerDp, most = WARM_PIXELS, same = true)
+        } catch (e: Throwable) {
+            Log.w("SliverNotes", "Working out a page's Pencil tiles after it was shown failed", e)
+            false
+        }
+        if (!more) warmLists.remove(now)
+        if (warmLists.isEmpty()) warming = false else executor.execute { warmStep() }
+    }
+
+    /** One row of strokes for [paintInk], painted by the chip. False when it could not. */
+    private fun chipRun(canvas: Canvas, bitmap: Bitmap, left: Int, top: Int, run: List<InkShape>, scale: Float): Boolean {
+        var l = Float.MAX_VALUE
+        var t = Float.MAX_VALUE
+        var r = -Float.MAX_VALUE
+        var b = -Float.MAX_VALUE
+        for (s in run) {
+            if (s.glaze) continue
+            l = min(l, s.left)
+            t = min(t, s.top)
+            r = max(r, s.right)
+            b = max(b, s.bottom)
+        }
+        // Only the part of the row inside the bitmap.
+        val bl = max(left, floor(l * scale).toInt() - 1)
+        val bt = max(top, floor(t * scale).toInt() - 1)
+        val br = min(left + bitmap.width, ceil(r * scale).toInt() + 1)
+        val bb = min(top + bitmap.height, ceil(b * scale).toInt() + 1)
+        if (br <= bl || bb <= bt) return true
+        val layer = ChipPaint.paint(br - bl, bb - bt) { chip ->
+            chip.translate(-bl.toFloat(), -bt.toFloat())
+            try {
+                InkShapes.draw(chip, run, scale, fill)
+            } finally {
+            }
+        } ?: return false
+        // The chip's picture may be larger than the box (its painters are reused, item 531): only
+        // the box's part of it is laid down.
+        canvas.drawBitmap(layer, android.graphics.Rect(0, 0, br - bl, bb - bt), android.graphics.Rect(bl, bt, br, bb), null)
+        layer.recycle()
+        chipRuns++
+        return true
     }
 
     /**
@@ -1902,15 +2087,14 @@ object InkPages {
         if (kept.isNotEmpty()) InkShapes.drawWhole(canvas, kept, scale, fill)
     }
 
-    private fun draw(all: List<InkShape>, look: PageLook, widthPx: Int): InkPicture? {
+    private fun draw(all: List<InkShape>, look: PageLook, widthPx: Int, pk: String): InkPicture? {
         // The Highlighter is not part of the ink picture.
         val kept = if (all.any { it.glaze }) all.filter { !it.glaze } else all
         if (kept.isEmpty()) return null
         val box = pixelBox(kept, look, widthPx) ?: return null
         val bitmap = newBitmap(box[2] - box[0], box[3] - box[1]) ?: return null
-        val canvas = Canvas(bitmap)
-        canvas.translate(-box[0].toFloat(), -box[1].toFloat())
-        InkShapes.draw(canvas, kept, widthPx / look.width, fill)
+        paintInk(bitmap, box[0], box[1], kept, widthPx / look.width, straight = true)
+        warmLater(pk, kept, widthPx / look.width)
         return InkPicture(bitmap, box[0], box[1], widthPx)
     }
 }

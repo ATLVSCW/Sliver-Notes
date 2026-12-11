@@ -1,6 +1,7 @@
 <resources>
     <string name="app_name">Notes</string>
     <string name="first_launch_title">Choose your Sliver Notes folder</string>
+    <string name="first_launch_note">Everything you make is kept in this folder: your notes, folders, Trash, templates and stickers. If this folder is deleted, all of it is deleted with it. To back up everything, just copy this one folder.</string>
     <string name="reselect_folder_title">Reselect app folder</string>
     <string name="open_files">Open files</string>
     <string name="widget_description">A note\'s first page</string>
