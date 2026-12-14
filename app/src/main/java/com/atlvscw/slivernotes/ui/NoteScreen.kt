@@ -561,7 +561,12 @@ fun NoteScreen(
     fun exportNote(kind: ExportRun.Kind, pages: Set<String>?, to: Uri?, folder: Uri?) {
         val s = session ?: return
         if (exportJob != null) return
-        val what = if (kind == ExportRun.Kind.Pdf) "PDF" else "pictures"
+        val what = when (kind) {
+            ExportRun.Kind.Pdf -> "PDF"
+            ExportRun.Kind.Text -> "text file"
+            ExportRun.Kind.Markdown -> "Markdown file"
+            else -> "pictures"
+        }
         val job = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             var done = false
             try {
@@ -595,7 +600,7 @@ fun NoteScreen(
                 exportJob = null
             }
         }
-        exportTitle = if (kind == ExportRun.Kind.Pdf) "Saving PDF" else "Saving pictures"
+        exportTitle = "Saving $what"
         exportProgress = "Getting ready"
         exportJob = job
         job.start()
@@ -609,6 +614,8 @@ fun NoteScreen(
     val savePdfTo = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { saveDone(it) }
     val savePngTo = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { saveDone(it) }
     val saveJpegTo = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/jpeg")) { saveDone(it) }
+    val saveTextTo = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { saveDone(it) }
+    val saveMarkdownTo = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/markdown")) { saveDone(it) }
     // Several pictures: Android's folder screen picks where they all go.
     val savePicturesTo = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
         val waiting = saveWaiting ?: return@rememberLauncherForActivityResult
@@ -627,6 +634,14 @@ fun NoteScreen(
         saveWaiting = kind to (pages ?: emptySet())
         if (kind == ExportRun.Kind.Pdf) {
             savePdfTo.launch(com.atlvscw.slivernotes.note.NoteExport.fileName(s.title, "pdf"))
+            return
+        }
+        if (kind == ExportRun.Kind.Text) {
+            saveTextTo.launch(com.atlvscw.slivernotes.note.NoteExport.fileName(s.title, "txt"))
+            return
+        }
+        if (kind == ExportRun.Kind.Markdown) {
+            saveMarkdownTo.launch(com.atlvscw.slivernotes.note.NoteExport.fileName(s.title, "md"))
             return
         }
         val chosen = s.pages.filter { pages == null || it.id in pages }
@@ -2092,6 +2107,18 @@ fun NoteScreen(
                 moreMenu = false
                 pageDrag.endSelect()
                 startExport(ExportRun.Kind.Picture, share, pages)
+            },
+            onText = {
+                formatBox = null
+                moreMenu = false
+                pageDrag.endSelect()
+                startExport(ExportRun.Kind.Text, share, pages)
+            },
+            onMarkdown = {
+                formatBox = null
+                moreMenu = false
+                pageDrag.endSelect()
+                startExport(ExportRun.Kind.Markdown, share, pages)
             },
             onClose = { formatBox = null },
         )

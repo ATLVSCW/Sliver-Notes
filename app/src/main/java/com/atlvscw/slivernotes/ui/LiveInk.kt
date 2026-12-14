@@ -35,6 +35,7 @@ import com.atlvscw.slivernotes.note.LiveMix
 import com.atlvscw.slivernotes.note.PencilInk
 import com.atlvscw.slivernotes.note.PencilStroke
 import com.atlvscw.slivernotes.note.PencilTexture
+import com.atlvscw.slivernotes.note.TexturedStamps
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
@@ -217,6 +218,12 @@ class LiveLine(
     val flat: Boolean = false,
     /** Calligraphy: the left hand nib (item 18.1). */
     val nibLeft: Boolean = false,
+    /**
+     * The Textured Paintbrush (item 18.3.2): the stroke's stamps so far
+     * ([com.atlvscw.slivernotes.note.TexturedInk]); [changedFrom] is the first point whose ink
+     * changed since the update before, and [reach] is how far its ink reaches past its points.
+     */
+    val textured: TexturedStamps? = null,
 ) {
     internal fun frame(clearAll: Boolean, dirty: FloatArray? = null, standIn: Boolean = false) = LiveFrame(
         clearAll, color, width, xs, ys, n, scale, left, top, pageW, pageH,
@@ -229,6 +236,9 @@ class LiveLine(
         mix = mix,
         flat = flat,
         nibLeft = nibLeft,
+        textured = textured,
+        // Only the Smooth Paintbrush is handed over this way with widths of its own.
+        brush = veil && halves != null && !nib && textured == null,
     )
 
     /** The box in screen pixels around points [from] to n, padded by the ink and a pixel. */
@@ -243,7 +253,7 @@ class LiveLine(
             x1 = max(x1, xs[i])
             y1 = max(y1, ys[i])
         }
-        val pad = if (pencil != null) reach * scale + 2f else width * (if (flat) 0.72f else 0.65f) * scale + 2f
+        val pad = if (pencil != null || textured != null) reach * scale + 2f else width * (if (flat) 0.72f else 0.65f) * scale + 2f
         return floatArrayOf(
             floor(left + x0 * scale - pad),
             floor(top + y0 * scale - pad),
@@ -252,6 +262,9 @@ class LiveLine(
         )
     }
 }
+
+/** A ready picture the chip was asked for ([FrontInk.chipReady]): null when it could not make it. */
+internal class ReadyMade(val picture: Bitmap?, val zoom: Float, val x: Int, val y: Int)
 
 /** One update of the live stroke. */
 internal class LiveFrame(
@@ -301,6 +314,10 @@ internal class LiveFrame(
     val flat: Boolean = false,
     /** Calligraphy: the left hand nib ([LiveLine.nibLeft]). */
     val nibLeft: Boolean = false,
+    /** The Textured Paintbrush: its stamps so far ([LiveLine.textured]); [reachPx] is set. */
+    val textured: TexturedStamps? = null,
+    /** The Smooth Paintbrush ([LivePainter.draw] lays its ink down without a layer, item 624). */
+    val brush: Boolean = false,
 ) {
     /** Set by [FrontInk]: the update's number, and which stroke it belongs to. */
     var seq = 0
@@ -320,6 +337,28 @@ internal class LiveFrame(
     /** A finished Pencil stroke still on the layer: its texture, kept once worked out ([LivePainter.drawKept]). */
     var kept: PencilTexture? = null
 
+    /**
+     * A finished Smooth Paintbrush stroke still on the layer: its ready picture, made once
+     * ([FrontInk.layReady], item 625), the zoom it was made at and its top left in that zoom's
+     * pixels. [readyOff]: it is too big for one, and is drawn as before. The layer's own thread only.
+     */
+    var ready: Bitmap? = null
+    var readyZoom = 0f
+    var readyX = 0
+    var readyY = 0
+    var readyOff = false
+
+    /**
+     * Its ready picture as the chip made it ([FrontInk.chipReady], item 652), until the layer
+     * takes it; written by the thread that waits for the chip. [readyAsked] is the zoom the
+     * chip was last asked for, and [readyChipOff] that the chip could not make one: the
+     * picture is then made the old way. Those two: the layer's own thread only.
+     */
+    @Volatile
+    var readyMade: ReadyMade? = null
+    var readyAsked = 0f
+    var readyChipOff = false
+
     private var box: FloatArray? = null
 
     /** The box around all of the stroke's ink, in screen pixels. */
@@ -335,7 +374,7 @@ internal class LiveFrame(
             x1 = max(x1, xs[i])
             y1 = max(y1, ys[i])
         }
-        val pad = if (pencil != null) reachPx else width * (if (flat) 0.72f else 0.65f) * scale + 2f
+        val pad = if (pencil != null || textured != null) reachPx else width * (if (flat) 0.72f else 0.65f) * scale + 2f
         return floatArrayOf(left + x0 * scale - pad, top + y0 * scale - pad, left + x1 * scale + pad, top + y1 * scale + pad).also { box = it }
     }
 
@@ -346,6 +385,8 @@ internal class LiveFrame(
         mix = mix,
         flat = flat,
         nibLeft = nibLeft,
+        textured = textured,
+        brush = brush,
     )
 }
 
@@ -878,11 +919,183 @@ internal class FrontInk private constructor(private val view: SurfaceView) {
             if (u.pencil != null) {
                 // Zoomed, straight on the layer (another pen is writing): smoothed, as it was shown.
                 if (f.zoom != 1f && !softNow) keptSoft(canvas, u, box) else painter.drawKept(canvas, u, box)
+            } else if (u.brush && layReady(canvas, u, box, f.zoom)) {
+                // A Smooth Paintbrush stroke, with Paint mixing on or off: laid down from its
+                // ready picture (items 625, 628).
             } else {
                 painter.draw(canvas, u.boxed(box), clear = false)
             }
         }
         if (strip != null) drawStandIn(canvas, f, strip) else painter.draw(canvas, f, clear = false)
+    }
+
+    private val readyPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+
+    /**
+     * A finished Smooth Paintbrush stroke still on the layer (item 625): its ink is worked out
+     * once, into a picture of its own at the zoom's sharpness, and every later update only lays
+     * that picture down inside its [box] (screen pixels at 100%), as the Pencil's kept texture
+     * is. False when it has no picture (too big, no memory): it is then drawn as before.
+     */
+    private fun layReady(canvas: Canvas, u: LiveFrame, box: FloatArray, zoom: Float): Boolean {
+        if (u.readyOff) return false
+        val z = if (zoom > 0f && zoom.isFinite()) zoom else 1f
+        // A picture the chip has finished since the last update.
+        u.readyMade?.let { made ->
+            u.readyMade = null
+            if (u.readyAsked == made.zoom) u.readyAsked = 0f
+            if (made.picture == null) {
+                u.readyChipOff = true
+            } else {
+                u.ready = made.picture
+                u.readyZoom = made.zoom
+                u.readyX = made.x
+                u.readyY = made.y
+            }
+        }
+        var picture = u.ready
+        if (picture == null || u.readyZoom != z) {
+            val ink = u.inkBox()
+            val l = max(ink[0], u.left)
+            val t = max(ink[1], u.top)
+            val r = min(ink[2], u.left + u.pageW)
+            val b = min(ink[3], u.top + u.pageH)
+            if (r <= l || b <= t) return true
+            val x = floor(l * z).toInt()
+            val y = floor(t * z).toInt()
+            val w = ceil(r * z).toInt() - x
+            val h = ceil(b * z).toInt() - y
+            if (w <= 0 || h <= 0) return true
+            if (!u.readyChipOff) {
+                // The chip makes the picture (item 652), up to a larger size; nobody waits for
+                // it: until it is there, the stroke is drawn as before.
+                if (w > READY_CHIP_SIDE || h > READY_CHIP_SIDE || w.toLong() * h > READY_CHIP_PIXELS) {
+                    u.readyOff = true
+                    return false
+                }
+                if (u.readyAsked != z && !chipBusy) {
+                    u.readyAsked = z
+                    chipReady(u, floatArrayOf(l, t, r, b), z, x, y, w, h)
+                }
+                return false
+            }
+            if (w.toLong() * h > READY_PIXELS) {
+                u.readyOff = true
+                return false
+            }
+            picture = try {
+                Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            } catch (e: OutOfMemoryError) {
+                u.readyOff = true
+                return false
+            }
+            val on = Canvas(picture)
+            on.translate(-x.toFloat(), -y.toFloat())
+            on.scale(z, z)
+            painter.draw(on, u.boxed(floatArrayOf(l, t, r, b)), clear = false)
+            u.ready = picture
+            u.readyZoom = z
+            u.readyX = x
+            u.readyY = y
+        }
+        val made = picture ?: return false
+        val count = canvas.save()
+        canvas.clipRect(max(box[0], u.left), max(box[1], u.top), min(box[2], u.left + u.pageW), min(box[3], u.top + u.pageH))
+        canvas.scale(1f / z, 1f / z)
+        canvas.drawBitmap(made, u.readyX.toFloat(), u.readyY.toFloat(), readyPaint)
+        canvas.restoreToCount(count)
+        return true
+    }
+
+    /** The chip is making a ready picture now; one at a time, so [readyPainter] is never used for two. */
+    @Volatile
+    private var chipBusy = false
+
+    /** Draws a stroke for its ready picture on the chip; its own, so the layer's painter is left alone. */
+    private val readyPainter by lazy { LivePainter() }
+
+    /** Waits for the chip to finish a ready picture, off the layer's thread. */
+    private val readyKeeper by lazy {
+        Executors.newSingleThreadExecutor { r -> Thread(r, "smooth-ready").apply { isDaemon = true } }
+    }
+
+    /**
+     * Sets the chip to paint [u]'s ink inside [area] (screen pixels at 100%) into a picture of
+     * its own, [w] by [h] pixels at zoom [z], its top left at [x], [y] (item 652). The same
+     * steps the old way takes on a plain picture. [LiveFrame.readyMade] gets the picture when
+     * it is done. The layer's own thread only.
+     */
+    private fun chipReady(u: LiveFrame, area: FloatArray, z: Float, x: Int, y: Int, w: Int, h: Int) {
+        chipBusy = true
+        var asked = false
+        var buffer: android.hardware.HardwareBuffer? = null
+        var maker: android.graphics.HardwareBufferRenderer? = null
+        var root: RenderNode? = null
+        try {
+            val made = android.hardware.HardwareBuffer.create(
+                w, h, android.hardware.HardwareBuffer.RGBA_8888, 1,
+                android.hardware.HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE or android.hardware.HardwareBuffer.USAGE_GPU_COLOR_OUTPUT,
+            )
+            buffer = made
+            val painterOf = android.graphics.HardwareBufferRenderer(made)
+            maker = painterOf
+            val node = RenderNode("smooth ready")
+            root = node
+            node.setPosition(0, 0, w, h)
+            painterOf.setContentRoot(node)
+            val rc = node.beginRecording(w, h)
+            try {
+                rc.drawColor(0, android.graphics.BlendMode.CLEAR)
+                rc.translate(-x.toFloat(), -y.toFloat())
+                rc.scale(z, z)
+                readyPainter.draw(rc, u.boxed(area), clear = false)
+            } finally {
+                node.endRecording()
+            }
+            painterOf.obtainRenderRequest().draw(readyKeeper) { result ->
+                var picture: Bitmap? = null
+                try {
+                    val fence = result.fence
+                    try {
+                        fence.awaitForever()
+                    } finally {
+                        fence.close()
+                    }
+                    if (result.status == android.graphics.HardwareBufferRenderer.RenderResult.SUCCESS) {
+                        // The picture stays on the chip; it holds on to the chip's memory itself.
+                        picture = Bitmap.wrapHardwareBuffer(made, android.graphics.ColorSpace.get(android.graphics.ColorSpace.Named.SRGB))
+                    }
+                } catch (e: Throwable) {
+                    Log.w("SliverNotes", "A Smooth stroke's ready picture was not made by the chip", e)
+                } finally {
+                    try {
+                        painterOf.close()
+                    } catch (e: Exception) {
+                        Log.w("SliverNotes", "The ready picture's painter did not close", e)
+                    }
+                    node.discardDisplayList()
+                    made.close()
+                    u.readyMade = ReadyMade(picture, z, x, y)
+                    chipBusy = false
+                }
+            }
+            asked = true
+        } catch (e: Throwable) {
+            Log.w("SliverNotes", "A Smooth stroke's ready picture is made without the chip", e)
+            u.readyChipOff = true
+            u.readyAsked = 0f
+        } finally {
+            if (!asked) {
+                try {
+                    maker?.close()
+                } catch (e: Exception) {
+                    Log.w("SliverNotes", "The ready picture's painter did not close", e)
+                }
+                root?.discardDisplayList()
+                buffer?.close()
+                chipBusy = false
+            }
+        }
     }
 
     // A straightened Pencil line while the pen drags it (the designer: "still super slow when
@@ -1143,7 +1356,7 @@ internal class FrontInk private constructor(private val view: SurfaceView) {
                 prevN = 0
                 clearNext = true
             }
-            val from = if (line.halves != null || line.pencil != null) {
+            val from = if (line.halves != null || line.pencil != null || line.textured != null) {
                 // The Fountain: its end taper moves with the pen and a pen held still can press
                 // harder, so the ink changes from where the line says, also with no new point.
                 // The Pencil likewise: its ink near the end changes as the stroke grows.
@@ -1328,6 +1541,13 @@ internal class FrontInk private constructor(private val view: SurfaceView) {
         /** The zoomed Pencil: how far past the changed box the screen is drawn again, in 100% pixels, */
         private const val SOFT_PAD = 4f
 
+        /** The most pixels a finished Smooth Paintbrush stroke's ready picture may have ([layReady]). */
+        private const val READY_PIXELS = 1_500_000L
+
+        /** The most pixels, and the longest side, of a ready picture the chip makes ([chipReady]). */
+        private const val READY_CHIP_PIXELS = 3_000_000L
+        private const val READY_CHIP_SIDE = 4096
+
         /** and the most memory its 100% picture may take; past it the Pencil is drawn as in Build 122. */
         private const val SOFT_MAX_BYTES = 96L * 1024 * 1024
 
@@ -1415,11 +1635,33 @@ internal class LivePainter {
             canvas.restore()
             return
         }
+        val textured = f.textured
+        if (textured != null) {
+            // The Textured Paintbrush (item 18.3.2): its stamps in this box, laid the same way
+            // its page lays them.
+            canvas.scale(f.scale, f.scale)
+            com.atlvscw.slivernotes.note.TexturedInk.draw(canvas, textured, f.color, 1f, f.scale)
+            canvas.restore()
+            return
+        }
         val mix = f.mix
         val mixHalves = f.halves
         if (mix != null && mixHalves != null && !f.nib) {
             // The Smooth Paintbrush with picked up colors (item 18.3.4): its own way of drawing.
             drawMixed(canvas, f, mix, mixHalves, cx0, cy0, cx1, cy1)
+            canvas.restore()
+            return
+        }
+        if (f.brush && mixHalves != null) {
+            // The Smooth Paintbrush, its own way (item 624): all of its ink in the box is one
+            // shape, filled once, so a see-through color goes straight down in that one fill,
+            // even all over, with no layer for the GPU to make and lay down at every pen move.
+            buildFountain(f, mixHalves, cx0, cy0, cx1, cy1)
+            if (!path.isEmpty) {
+                canvas.scale(f.scale, f.scale)
+                fill.color = f.color
+                canvas.drawPath(path, fill)
+            }
             canvas.restore()
             return
         }
@@ -1466,6 +1708,19 @@ internal class LivePainter {
     private fun drawMixed(canvas: Canvas, f: LiveFrame, mix: LiveMix, halves: FloatArray, cx0: Float, cy0: Float, cx1: Float, cy1: Float) {
         buildFountain(f, halves, cx0, cy0, cx1, cy1)
         if (path.isEmpty) return
+        if (f.color ushr 24 == 255) {
+            // At 100% opacity (item 628): no layer for the GPU to make at every pen move. The
+            // picked color and the picked up colors go straight down, trimmed to the outline.
+            // A see-through color still needs the layer, so it is laid down once and evenly.
+            val trimmed = canvas.save()
+            canvas.scale(f.scale, f.scale)
+            canvas.clipPath(path)
+            canvas.drawColor(f.color)
+            val pad = 2f / f.scale
+            mix.draw(canvas, BrushMix.paint(), cx0 / f.scale - pad, cy0 / f.scale - pad, cx1 / f.scale + pad, cy1 / f.scale + pad)
+            canvas.restoreToCount(trimmed)
+            return
+        }
         val layer = canvas.saveLayerAlpha(cx0, cy0, cx1, cy1, f.color ushr 24)
         canvas.scale(f.scale, f.scale)
         canvas.drawColor(f.color or (0xFF shl 24))

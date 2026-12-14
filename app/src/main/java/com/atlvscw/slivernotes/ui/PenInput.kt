@@ -29,6 +29,9 @@ import com.atlvscw.slivernotes.note.PaintUnder
 import com.atlvscw.slivernotes.note.PencilInk
 import com.atlvscw.slivernotes.note.PencilStroke
 import com.atlvscw.slivernotes.note.Pens
+import com.atlvscw.slivernotes.note.TexturedInk
+import com.atlvscw.slivernotes.note.TexturedLayout
+import com.atlvscw.slivernotes.note.TexturedMixer
 import com.atlvscw.slivernotes.note.UnderField
 import com.atlvscw.slivernotes.proto.Item
 import com.atlvscw.slivernotes.proto.Rect as PbRect
@@ -151,8 +154,8 @@ fun Modifier.penInput(
         val c = PenSetup(
             pen = s.pen && (settings.lastPen == Pens.FOUNTAIN || settings.lastPen == Pens.BALLPOINT ||
                 settings.lastPen == Pens.CALLIGRAPHY || settings.lastPen == Pens.PENCIL ||
-                // The Smooth Paintbrush (the designer); the Textured one draws nothing until its step.
-                (settings.lastPen == Pens.BRUSH && settings.brushStyle == 0)),
+                // The Paintbrush, both brush styles.
+                settings.lastPen == Pens.BRUSH),
             eraser = s.eraser,
             sideErase = s.sideErase,
             holdsPen = s.holdsPen,
@@ -302,7 +305,10 @@ fun Modifier.penInput(
         val fountain = penId == Pens.FOUNTAIN
         // The Smooth Paintbrush (item 18.3.1; the designer): no pressure, set sizes and a Taper
         // slider. Drawn from each point's own width, as the Fountain is, with its own numbers.
-        val brush = penId == Pens.BRUSH
+        // The Textured Paintbrush (item 18.3.2) is its own pen from here on: stamps laid along
+        // the path, no taper and no pressure. [brush] is only the Smooth one.
+        val textured = penId == Pens.BRUSH && settings.brushStyle == 1
+        val brush = penId == Pens.BRUSH && !textured
         val brushTaper = if (brush) settings.brushTaper else 0
         // Calligraphy (item 18.1) is drawn from the nib's length at each point.
         val calligraphy = penId == Pens.CALLIGRAPHY
@@ -320,11 +326,17 @@ fun Modifier.penInput(
         val penLevel = settings.penLevel(penId).let {
             when {
                 pencil -> Pens.pencilLevel(Pens.pencilSize(it))
-                brush -> Pens.brushLevel(Pens.brushSize(it))
+                brush || textured -> Pens.brushLevel(Pens.brushSize(it))
                 else -> it
             }
         }
-        val sliderWidth = asSaved(if (brush) BrushInk.widthPt(penLevel, ptPerDp) else Pens.widthDp(penId, penLevel) * ptPerDp)
+        val sliderWidth = asSaved(
+            when {
+                brush -> BrushInk.widthPt(penLevel, ptPerDp)
+                textured -> TexturedInk.widthPt(penLevel, ptPerDp)
+                else -> Pens.widthDp(penId, penLevel) * ptPerDp
+            },
+        )
         // The Highlighter tool's "Adjust thickness to text" (item 15; the designer),
         // both tips: a stroke started on a typed line is as thick as that line's letters (the
         // tallest letter's top to the lowest one's bottom, as tape measures it). It still draws
@@ -353,7 +365,7 @@ fun Modifier.penInput(
         } else if (pencil) {
             (settings.penColor(penId) and 0x00FFFFFF) or
                 ((settings.pencilOpacity.coerceIn(10, 100) * 255f / 100f).roundToInt() shl 24)
-        } else if (brush) {
+        } else if (brush || textured) {
             // The Paintbrush's opacity, 1 to 100% (item 18.4), the same way.
             (settings.penColor(penId) and 0x00FFFFFF) or
                 ((settings.brushOpacity.coerceIn(1, 100) * 255f / 100f).roundToInt() shl 24)
@@ -394,11 +406,28 @@ fun Modifier.penInput(
             val pageId = page.id
             BrushMixer(
                 color, width, taperLen, ptDp,
+                // Only the Paintbrush's paint is picked up; the other pens are painted over (item 618).
                 PaintUnder(scale, widthPx, max(1, ceil(look.height * scale).toInt())) { l, t, w, h, out ->
-                    InkPages.readInk(note, pageId, widthPx, l, t, w, h, out, scale)
+                    InkPages.readPaint(note, pageId, l, t, w, h, out, scale)
                 },
             )
         } else null
+        // Paint mixing for the Textured brush (item 610): it picks up the colors already on the
+        // page the same way, read from the page's own picture, with its own mixer.
+        val texturedUnder = if (textured && settings.paintMixing) {
+            val note = session.inkKey
+            val pageId = page.id
+            // Only the Paintbrush's paint is picked up; the other pens are painted over (item 617).
+            PaintUnder(scale, widthPx, max(1, ceil(look.height * scale).toInt())) { l, t, w, h, out ->
+                InkPages.readPaint(note, pageId, l, t, w, h, out, scale)
+            }
+        } else null
+        // The free stroke's mixer, and the straightened line's newest one.
+        val freeMixer = texturedUnder?.let { TexturedMixer.live(color, width, ptDp, it) }
+        var texturedMixer: TexturedMixer? = null
+        // The Textured brush's stamps, laid as the points come in; a new one for every stroke.
+        val stamper = if (textured) TexturedLayout(width, ptDp, floatArrayOf(0f, 0f, look.width, look.height), freeMixer) else null
+        val texturedReach = if (textured) TexturedInk.reach(width, ptDp) else 0f
         val start = toPage(down.position)
         var xs = FloatArray(256)
         var ys = FloatArray(256)
@@ -521,6 +550,17 @@ fun Modifier.penInput(
                     lx[i] = asSaved(lx[i])
                     ly[i] = asSaved(ly[i])
                 }
+                if (textured) {
+                    // The Textured brush: the whole straight line's stamps, laid anew each time, with
+                    // a clean brush each time when Paint mixing is on.
+                    texturedMixer = texturedUnder?.let { TexturedMixer.live(color, width, ptDp, it) }
+                    return LiveLine(
+                        color, width, lx, ly, lx.size, true, scale, left, top, pageWidthPx, pageHPx,
+                        ptPerDp = ptDp, reach = texturedReach, veil = true,
+                        textured = TexturedLayout(width, ptDp, TexturedInk.areaOf(lx, ly, lx.size, width, ptDp), texturedMixer)
+                            .update(lx, ly, lx.size),
+                    )
+                }
                 // A straightened tapered line tapers at both ends and records no pressure.
                 if (brush) {
                     // The Smooth brush: its own widths, tapering at both ends by its Taper step.
@@ -570,6 +610,15 @@ fun Modifier.penInput(
                 for (i in from until n) h[i] = CalligraphyInk.halfAt(width, if (p != null) p[i] else -1f)
                 shownCount = n
                 return LiveLine(color, width, xs, ys, n, false, scale, left, top, pageWidthPx, pageHPx, h, from, null, 0, ptDp, true, nibLeft = nibLeft)
+            }
+            if (stamper != null) {
+                // The Textured brush: only the stamps after the last settled pen reading change.
+                val stamps = stamper.update(xs, ys, n)
+                return LiveLine(
+                    color, width, xs, ys, n, false, scale, left, top, pageWidthPx, pageHPx,
+                    changedFrom = stamper.changedFrom, ptPerDp = ptDp, reach = texturedReach, veil = true,
+                    textured = stamps,
+                )
             }
             val l = ls
             if (l == null || h == null) {
@@ -625,11 +674,14 @@ fun Modifier.penInput(
         var kept = false
         fun keep(l: LiveLine) {
             val stroke = toStroke(
-                l, penId, color, width, if (l.straight) null else ps, if (pencil) pencilStyle else lineStyle,
+                l, penId, color, width, if (l.straight) null else ps,
+                if (pencil) pencilStyle else if (textured) TexturedInk.STYLE else lineStyle,
                 if (l.straight) null else tls, if (l.straight) null else lns, tiltStart,
                 if (pencil) tiltLevel else 0f, under,
-                brushTaper = brushTaper, paintMixing = brush && settings.paintMixing,
+                brushTaper = brushTaper, paintMixing = (brush || textured) && settings.paintMixing,
+                inkReach = texturedReach,
                 mixer = mixer,
+                texturedMixer = if (l.straight) texturedMixer else freeMixer,
                 leftHand = nibLeft,
             )
             val item = Item.newBuilder().setId(NoteFormat.newItemId()).setStroke(stroke).build()
@@ -762,6 +814,10 @@ private fun toStroke(
     mixer: BrushMixer? = null,
     /** Calligraphy: drawn with the left hand nib (item 18.1). */
     leftHand: Boolean = false,
+    /** The Textured Paintbrush: how far its ink reaches past its points (0 for every other pen). */
+    inkReach: Float = 0f,
+    /** The Textured Paintbrush with Paint mixing on: what the brush picked up (item 610). */
+    texturedMixer: TexturedMixer? = null,
 ): Stroke {
     fun round2(v: Float) = (v * 100f).roundToInt() / 100f
     val b = Stroke.newBuilder()
@@ -776,6 +832,7 @@ private fun toStroke(
     if (leftHand) b.setLeftHand(true)
     // The colors it picked up are kept with the stroke; nothing when it picked up none.
     if (paintMixing) mixer?.write(b)
+    if (paintMixing) texturedMixer?.write(b)
     var lastX = 0
     var lastY = 0
     var x0 = Float.MAX_VALUE
@@ -807,13 +864,13 @@ private fun toStroke(
         // The Pencil's Tilt slider (the designer): one amount for the whole stroke.
         b.setTiltLevel(tiltLevel)
     }
-    val pad = width / 2f
+    val pad = if (inkReach > 0f) inkReach else width / 2f
     b.setBounds(
         PbRect.newBuilder()
             .setX(round2(x0 - pad))
             .setY(round2(y0 - pad))
-            .setW(round2(x1 - x0 + width))
-            .setH(round2(y1 - y0 + width))
+            .setW(round2(x1 - x0 + pad * 2f))
+            .setH(round2(y1 - y0 + pad * 2f))
             .build(),
     )
     // The Pencil: what was under the stroke when it was drawn is kept with it (the designer),

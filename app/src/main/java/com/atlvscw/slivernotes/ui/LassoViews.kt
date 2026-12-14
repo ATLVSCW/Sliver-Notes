@@ -265,6 +265,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawLassoHandles(b:
 @Composable
 private fun LassoMenu(edit: LassoEdit, sel: StrokeSelection, scale: Float) {
     val density = LocalDensity.current
+    val context = androidx.compose.ui.platform.LocalContext.current
     val above = with(density) { (28.dp + 11.dp + 8.dp).toPx() }
     val below = with(density) { 8.dp.toPx() }
     val edge = with(density) { 4.dp.roundToPx() }
@@ -328,7 +329,7 @@ private fun LassoMenu(edit: LassoEdit, sel: StrokeSelection, scale: Float) {
                     modifier = Modifier
                         .align(Alignment.End)
                         .padding(top = 4.dp)
-                        .width(120.dp)
+                        .width(140.dp)
                         .shadow(4.dp, RoundedCornerShape(10.dp))
                         .clip(RoundedCornerShape(10.dp))
                         .background(MenuFill),
@@ -354,6 +355,7 @@ private fun LassoMenu(edit: LassoEdit, sel: StrokeSelection, scale: Float) {
                         Column {
                             LassoWord("Paste") { edit.pasteNearSelection() }
                             LassoWord("Bake ink") { edit.askBake = true }
+                            LassoWord("Save as sticker") { edit.saveAsSticker(context) }
                         }
                     }
                 }

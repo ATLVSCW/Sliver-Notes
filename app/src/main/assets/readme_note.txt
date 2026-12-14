@@ -11,7 +11,7 @@ It has no internet access at all. Nothing leaves your tablet.
 
 1. **Straighten lines:** turns what you draw into straight lines.
 2. **Keyboard:** type text right on the page.
-3. **Pen:** five pens with pressure, taper, opacity and line styles; Tilt for the Pencil, Paint mixing for the Paintbrush, an L/R switch that turns the Calligraphy nib for a left or right hand.
+3. **Pen:** five pens with pressure, taper, opacity and line styles; Tilt for the Pencil, two brush styles (Smooth and Textured) and Paint mixing for the Paintbrush, an L/R switch that turns the Calligraphy nib for a left or right hand.
 4. **Highlighter:** a highlighter and a marker that stay behind your writing. Save your favorite highlighters with the star. With Adjust thickness to text on, a stroke started on typed words is as thick as their letters. With Tint entire page on, a tap colors the whole page with your highlighter color, under any pictures not baked in; a tap with the same color takes it off.
 5. **Eraser:** erase ink with the eraser or the pen's side button.
 6. **Lasso:** circle handwriting to move or change it (item 17).
@@ -23,7 +23,7 @@ It has no internet access at all. Nothing leaves your tablet.
 12. **Finger drawing:** lets your finger write too.
 13. **Calculator:** basic and scientific, right over the page.
 14. **Bookmark:** marks the page you are on.
-15. **Stickers:** keep your own sticker pictures. Hold one and drag it onto the page, or tap to pick some and use Place on page. Star your favorites. They live in the Sliver Stickers folder with your notes; drop a picture in there and it is a sticker. A picture on the page, cropped or not, can be kept as a sticker with Save as sticker in its menu. The clipboard with a K beside Add brings up your keyboard: tap a sticker in its sticker tab and it lands first in your stickers, picked and ready to place.
+15. **Stickers:** keep your own sticker pictures. Hold one and drag it onto the page, or tap to pick some and use Place on page. Star your favorites. They live in the Sliver Stickers folder with your notes; drop a picture in there and it is a sticker. A picture on the page, cropped or not, can be kept as a sticker with Save as sticker in its menu. Handwriting can too: lasso it and pick Save as sticker in the lasso's 3-dot menu. The clipboard with a K beside Add brings up your keyboard: tap a sticker in its sticker tab and it lands first in your stickers, picked and ready to place.
 16. **Customize toolbar:** move or hide any button.
 
 ## In a note
@@ -53,7 +53,7 @@ It has no internet access at all. Nothing leaves your tablet.
 33. **Duplicate and Move:** copy a note or folder, or move it into another folder.
 34. **Trash:** nothing is gone for good until you empty it. Restore puts it back where it was.
 35. **Backups:** up to 30 earlier versions of each note, kept inside the note.
-36. **Save as, Share and Print:** PDF and pictures. Export and bake quality, in the home screen menu, has two switches: High quality saves and prints PDFs, pictures and bakes at 600 dots per inch, and Original pictures puts each picture into PDFs and bakes at its full sharpness.
+36. **Save as, Share and Print:** PDF and pictures, and your typed text as a text file or, with Save as, a Markdown file. Export and bake quality, in the home screen menu, has two switches: High quality saves and prints PDFs, pictures and bakes at 600 dots per inch, and Original pictures puts each picture into PDFs and bakes at its full sharpness.
 37. **Import and Open file:** PDFs, even whole books, become pages you can write on, as one note or separate notes.
 38. **Add note to Home screen:** a note's first page as a widget on your Home screen; tap it to open the note.
 

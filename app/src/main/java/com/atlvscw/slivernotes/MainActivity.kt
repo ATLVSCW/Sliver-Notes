@@ -214,6 +214,8 @@ class MainActivity : ComponentActivity() {
         if (level == TRIM_MEMORY_RUNNING_LOW || level == TRIM_MEMORY_RUNNING_CRITICAL) {
             com.atlvscw.slivernotes.note.InkHistory.lowMemory()
             com.atlvscw.slivernotes.note.PencilTexture.lowMemory()
+            com.atlvscw.slivernotes.note.TexturedInk.lowMemory()
+            com.atlvscw.slivernotes.note.SmoothKept.lowMemory()
         }
     }
 
@@ -221,6 +223,8 @@ class MainActivity : ComponentActivity() {
         super.onLowMemory()
         com.atlvscw.slivernotes.note.InkHistory.lowMemory()
         com.atlvscw.slivernotes.note.PencilTexture.lowMemory()
+        com.atlvscw.slivernotes.note.TexturedInk.lowMemory()
+        com.atlvscw.slivernotes.note.SmoothKept.lowMemory()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -232,6 +236,8 @@ class MainActivity : ComponentActivity() {
         com.atlvscw.slivernotes.note.NoteIO.trimPdfCache(applicationContext)
         // The size of a dp on the page, for pen shapes with a length in dp (the Fountain's taper).
         com.atlvscw.slivernotes.note.InkShapes.ptPerDp = com.atlvscw.slivernotes.note.Pens.ptPerDp(this)
+        // The Textured brush's paper grain is one screen pixel a value at 100%.
+        com.atlvscw.slivernotes.note.TexturedInk.pxPerDp = resources.displayMetrics.density
         settings = AppSettings(this)
         dark = settings.darkMode
         aToZ = settings.sortAToZ

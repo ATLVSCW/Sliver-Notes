@@ -306,6 +306,8 @@ class UnderPaint private constructor(
     /** The area eraser's passes over the paint: the radius, then x, y pairs, in points. */
     private val erased: List<FloatArray>?,
     override val from: Stroke,
+    /** A stroke that holds only parts of itself: true at each point that starts a part (no paint joins it to the point before). */
+    private val starts: BooleanArray? = null,
 ) : UnderLayer {
 
     /**
@@ -318,6 +320,7 @@ class UnderPaint private constructor(
         val r = half / cell
         val pieces = if (n == 1) 1 else n - 1
         for (k in 0 until pieces) {
+            if (starts != null && n > 1 && starts[k + 1]) continue
             val ax = xs[k] / cell - x0
             val ay = ys[k] / cell - y0
             val bx = (if (n == 1) xs[0] else xs[k + 1]) / cell - x0
@@ -390,7 +393,16 @@ class UnderPaint private constructor(
                 x1 = max(x1, ps.xs[i] + half)
                 y1 = max(y1, ps.ys[i] + half)
             }
-            return UnderPaint(ps.xs, ps.ys, ps.size, half, x0, y0, x1, y1, ps.erased, s)
+            var starts: BooleanArray? = null
+            if (TexturedInk.hasParts(s, ps.size)) {
+                starts = BooleanArray(ps.size)
+                var at = 0
+                for (p in s.partsList) {
+                    starts[at] = true
+                    at += p.points
+                }
+            }
+            return UnderPaint(ps.xs, ps.ys, ps.size, half, x0, y0, x1, y1, ps.erased, s, starts)
         }
     }
 }

@@ -6,11 +6,13 @@ import com.atlvscw.slivernotes.proto.Page
 import com.atlvscw.slivernotes.proto.Rect as PbRect
 import com.atlvscw.slivernotes.proto.Stroke
 import kotlin.math.ceil
+import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * The eraser's work on a page's strokes (master items 22 to 25; Appendix B section 9, Drawing rule
@@ -216,7 +218,9 @@ object InkErase {
                 entries.removeAt(i)
                 continue
             }
-            if (InkShapes.isSmoothBrush(s)) {
+            val texturedBrush = TexturedInk.isTextured(s)
+            if (InkShapes.isSmoothBrush(s) || texturedBrush) {
+                // The Textured Paintbrush is carved the same way, from its own width.
                 // The Smooth Paintbrush (item 23; the designer): like the Pencil, carved, never
                 // cut into pieces. The stroke keeps all its points and remembers each pass; only
                 // its own ink under the circle is left out when it is drawn.
@@ -226,7 +230,9 @@ object InkErase {
                     px
                 }
                 val ys = e.ys!!
-                val halves = e.halves ?: BrushInk.halvesOf(s, xs, ys).also { e.halves = it }
+                val halves = e.halves ?: (
+                    if (texturedBrush) FloatArray(xs.size) { TexturedInk.half(s.width) } else BrushInk.halvesOf(s, xs, ys)
+                    ).also { e.halves = it }
                 // Whether each point's ink lies wholly under the passes so far ([COVERED]) or not
                 // ([BARE]); a point not looked at yet is checked against the saved passes the
                 // first time it is needed, and each pass of this touch is added as it is taken in.
@@ -425,18 +431,33 @@ object InkErase {
      * every pass gave. Returned a few strokes at a time, each as a pass ([Pass.removed] the old
      * strokes, [Pass.added] the new ones, nothing more to draw again), so the ink thread can take
      * each old shape off and hand its texture straight to the new one. Main thread.
+     *
+     * A Paintbrush stroke with nothing left to show, once this touch's passes are counted with
+     * its saved ones ([brushHidden]), is taken off here and not written out again (item 654).
      */
     fun finish(entries: ArrayList<Entry>): List<Pass> {
         val out = ArrayList<Pass>()
         var removed = ArrayList<Long>()
         var added = ArrayList<Item>()
         val none = floatArrayOf(Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE)
-        for (i in entries.indices) {
+        var i = -1
+        while (++i < entries.size) {
             val e = entries[i]
             val passes = e.passes ?: continue
             if (passes.isEmpty()) continue
             val s = e.item.stroke
             val ps = e.pencil
+            if (ps == null && brushHidden(s, brushPasses(s) + passes, InkShapes.ptPerDp)) {
+                // Its passes have wiped everything it shows already, so nothing is drawn again.
+                removed.add(e.item.id)
+                entries.removeAt(i--)
+                if (removed.size >= FINISH_AT_ONCE) {
+                    out.add(Pass(removed.toLongArray(), added, none))
+                    removed = ArrayList()
+                    added = ArrayList()
+                }
+                continue
+            }
             val piece = if (ps != null) {
                 val next = carvedAll(s, ps, passes)
                 val item = Item.newBuilder().setId(NoteFormat.newItemId()).setStroke(next.first).build()
@@ -605,6 +626,799 @@ object InkErase {
             i += 2
         }
         return false
+    }
+
+    /**
+     * Whether nothing of a Paintbrush stroke (Smooth or Textured) still shows: all of its ink
+     * lies under [passes] (each the radius, then x, y pairs) taken together (item 654). A stroke
+     * with even one speck left outside them stays.
+     */
+    private fun brushHidden(s: Stroke, passes: List<FloatArray>, ptPerDp: Float): Boolean {
+        if (passes.isEmpty() || s.width <= 0f) return false
+        val (xs, ys) = BrushInk.pointsOf(s)
+        val n = xs.size
+        if (n == 0) return false
+        val ink: FloatArray
+        if (TexturedInk.isTextured(s)) {
+            ink = stampInk(TexturedInk.stampsPlain(s, xs, ys, ptPerDp, null))
+        } else {
+            // A circle at every point and the shape around each two, as the ink is drawn.
+            val halves = BrushInk.halvesOf(s, xs, ys)
+            val starts = BrushInk.startsOf(s, n)
+            val lines = max(1, n - 1)
+            ink = FloatArray(lines * 5)
+            for (k in 0 until lines) {
+                // No ink joins the last point of one part to the first of the next.
+                val b = if (starts != null && k + 1 < n && starts[k + 1]) k else min(k + 1, n - 1)
+                ink[k * 5] = xs[k]
+                ink[k * 5 + 1] = ys[k]
+                ink[k * 5 + 2] = xs[b]
+                ink[k * 5 + 3] = ys[b]
+                ink[k * 5 + 4] = max(halves[k], halves[b])
+            }
+        }
+        return allUnder(ink, passes, HIDDEN_MARGIN_DP * ptPerDp)
+    }
+
+    /**
+     * A Textured stroke's stamps as [allUnder] takes ink: five numbers each. A stamp's paint is
+     * round, a little shorter along the stroke and a little wider across it: it lies inside a
+     * line across the stroke with round ends as wide as the stamp is long.
+     */
+    private fun stampInk(stamps: TexturedStamps): FloatArray {
+        val tail = stamps.tail.size / TexturedStamps.EACH
+        val ink = FloatArray((stamps.settledCount + tail) * 5)
+        val half = stamps.d / 2f
+        var o = 0
+        fun take(a: FloatArray, count: Int) {
+            for (k in 0 until count) {
+                val at = k * TexturedStamps.EACH
+                val turn = a[at + 3]
+                val rad = Math.toRadians(a[at + 2].toDouble())
+                val across = half * 2f * turn
+                val ox = -sin(rad).toFloat() * across
+                val oy = cos(rad).toFloat() * across
+                ink[o] = a[at] - ox
+                ink[o + 1] = a[at + 1] - oy
+                ink[o + 2] = a[at] + ox
+                ink[o + 3] = a[at + 1] + oy
+                ink[o + 4] = half * (1f - turn)
+                o += 5
+            }
+        }
+        take(stamps.settled, stamps.settledCount)
+        take(stamps.tail, tail)
+        return ink
+    }
+
+    /** How far inside the eraser's edge ink must lie to count as wiped, and how far past its own edge ink may show. */
+    private const val HIDDEN_MARGIN_DP = 0.4f
+
+    /** The smallest squares [allUnder] looks at are this wide, in points. */
+    private const val HIDDEN_SMALLEST = 0.1f
+
+    /** The most squares [allUnder] looks at for one stroke; past that the stroke stays. */
+    private const val HIDDEN_SQUARES = 400_000
+
+    /** The smallest squares looked at to tell which stamps still show, in points. */
+    private const val SHOWING_SMALLEST = 0.5f
+
+    /** A stretch of a stroke is only thrown away when it is at least this many stamp runs long. */
+    private const val TRIM_RUNS = 12
+
+    /** The same for the Smooth brush, in lines from one pen reading to the next. */
+    private const val TRIM_LINES = 24
+
+    /** The squares used to tell which eraser passes still touch what is left, in points. */
+    private const val TRIM_CELL = 8f
+
+    /**
+     * Whether all of [ink] lies under [passes] taken together. [ink] is lines with round ends,
+     * five numbers each: both ends (x, y) and how far the ink reaches from the line; a line whose
+     * ends are the same spot is a circle. A pass is its radius, then x, y pairs. All in points.
+     *
+     * It never says yes when something still shows: each pass counts as [margin] narrower than
+     * it is, and the ink, whose own edge is soft by less, as half of [margin] wider. So a stroke
+     * the passes cover only just may stay; that costs nothing.
+     */
+    internal fun allUnder(ink: FloatArray, passes: List<FloatArray>, margin: Float): Boolean {
+        val n = ink.size / 5
+        if (n == 0 || passes.isEmpty()) return false
+        // The ink's own edge is soft by less than the eraser's is.
+        val soft = margin / 2f
+        // The boxes first: ink outside the passes' box shows.
+        var x0 = Float.MAX_VALUE
+        var y0 = Float.MAX_VALUE
+        var x1 = -Float.MAX_VALUE
+        var y1 = -Float.MAX_VALUE
+        for (k in 0 until n) {
+            val o = k * 5
+            val r = ink[o + 4] + soft
+            x0 = min(x0, min(ink[o], ink[o + 2]) - r)
+            y0 = min(y0, min(ink[o + 1], ink[o + 3]) - r)
+            x1 = max(x1, max(ink[o], ink[o + 2]) + r)
+            y1 = max(y1, max(ink[o + 1], ink[o + 3]) + r)
+        }
+        var p0 = Float.MAX_VALUE
+        var q0 = Float.MAX_VALUE
+        var p1 = -Float.MAX_VALUE
+        var q1 = -Float.MAX_VALUE
+        for (p in passes) {
+            val r = p[0] - margin
+            if (r <= 0f) continue
+            var i = 1
+            while (i + 1 < p.size) {
+                p0 = min(p0, p[i] - r)
+                q0 = min(q0, p[i + 1] - r)
+                p1 = max(p1, p[i] + r)
+                q1 = max(q1, p[i + 1] + r)
+                i += 2
+            }
+        }
+        if (x0 < p0 || y0 < q0 || x1 > p1 || y1 > q1) return false
+        // A few spots next: the middle of some of the lines.
+        val stride = max(1, n / 24)
+        var k = 0
+        while (k < n) {
+            val o = k * 5
+            val mx = (ink[o] + ink[o + 2]) / 2f
+            val my = (ink[o + 1] + ink[o + 3]) / 2f
+            var hit = false
+            for (p in passes) {
+                val r = p[0] - margin
+                if (r <= 0f || p.size < 3) continue
+                var i = 1
+                while (i + 1 < p.size) {
+                    val last = i + 3 >= p.size
+                    val d = dist2(mx, my, p[i], p[i + 1], if (last) p[i] else p[i + 2], if (last) p[i + 1] else p[i + 3])
+                    if (d <= r * r) {
+                        hit = true
+                        break
+                    }
+                    i += 2
+                }
+                if (hit) break
+            }
+            if (!hit) return false
+            k += stride
+        }
+        // Then the whole of it, square by square ([Squares]).
+        val pass = passLines(passes, margin)
+        val side = max(x1 - x0, y1 - y0) / 2f
+        return Squares(ink, n, soft, pass, pass.size / 5).clear((x0 + x1) / 2f, (y0 + y1) / 2f, side)
+    }
+
+    /**
+     * The passes as lines with round ends, five numbers each (both ends, then the radius less
+     * [margin]). A pass's points lie close together; the ones nearly in a line are left out first.
+     */
+    private fun passLines(passes: List<FloatArray>, margin: Float): FloatArray {
+        var lines = 0
+        val thin = passes.map { p -> thinned(p).also { lines += max(1, (it.size - 1) / 2 - 1) } }
+        val pass = FloatArray(lines * 5)
+        var o = 0
+        for (p in thin) {
+            val r = p[0] - margin
+            if (r <= 0f || p.size < 3) continue
+            var i = 1
+            while (i + 1 < p.size) {
+                // The line to the next point; a pass of one point is a circle.
+                val last = i + 3 >= p.size
+                if (last && i > 1) break
+                pass[o] = p[i]
+                pass[o + 1] = p[i + 1]
+                pass[o + 2] = if (last) p[i] else p[i + 2]
+                pass[o + 3] = if (last) p[i + 1] else p[i + 3]
+                pass[o + 4] = r
+                o += 5
+                i += 2
+            }
+        }
+        return if (o == pass.size) pass else pass.copyOf(o)
+    }
+
+    /**
+     * [allUnder]'s close look. A square is clear when no ink reaches into it, or when it lies
+     * wholly under one pass. A square that is neither is cut into four smaller ones, each looked
+     * at the same way with only the ink and the passes near it, down to squares
+     * [HIDDEN_SMALLEST] wide: one of those still not clear means ink may show there. A square
+     * whose middle is ink with no pass over it settles it at once: ink shows.
+     */
+    private class Squares(
+        private val ink: FloatArray,
+        private val inks: Int,
+        private val soft: Float,
+        private val pass: FloatArray,
+        private val passes: Int,
+    ) {
+        /** The ink and passes near each square being looked at, by number, one square after another. */
+        private var ids = IntArray(inks + passes + 4096)
+        private var top = 0
+        private var looked = 0
+
+        private fun push(id: Int) {
+            if (top == ids.size) ids = ids.copyOf(ids.size * 2)
+            ids[top++] = id
+        }
+
+        /** Whether the square around ([cx], [cy]), [half] its width each way, holds no ink outside the passes. */
+        fun clear(cx: Float, cy: Float, half: Float): Boolean {
+            for (i in 0 until inks) ids[i] = i
+            for (i in 0 until passes) ids[inks + i] = i
+            top = inks + passes
+            return square(cx, cy, half, 0, inks, inks, inks + passes)
+        }
+
+        /**
+         * Which of the ink's lines may still show, in the square around ([cx], [cy]): one that
+         * comes out false lies wholly under the passes. A line near a spot no pass covers
+         * counts as showing even when it only comes close, so more may be kept than must be.
+         */
+        fun showing(cx: Float, cy: Float, half: Float): BooleanArray {
+            for (i in 0 until inks) ids[i] = i
+            for (i in 0 until passes) ids[inks + i] = i
+            top = inks + passes
+            val shows = BooleanArray(inks)
+            show(shows, cx, cy, half, 0, inks, inks, inks + passes)
+            return shows
+        }
+
+        private fun show(shows: BooleanArray, cx: Float, cy: Float, half: Float, i0: Int, i1: Int, q0: Int, q1: Int) {
+            val reach = half * 1.41422f
+            val mark = top
+            var news = false
+            var k = i0
+            while (k < i1) {
+                val j = ids[k++]
+                val o = j * 5
+                val r = ink[o + 4] + soft + reach
+                if (dist2(cx, cy, ink[o], ink[o + 1], ink[o + 2], ink[o + 3]) <= r * r) {
+                    push(j)
+                    if (!shows[j]) news = true
+                }
+            }
+            val inkEnd = top
+            // No ink reaches into the square, or all of it is known to show already.
+            if (!news) {
+                top = mark
+                return
+            }
+            k = q0
+            while (k < q1) {
+                val j = ids[k++]
+                val o = j * 5
+                val r = pass[o + 4]
+                val d = dist2(cx, cy, pass[o], pass[o + 1], pass[o + 2], pass[o + 3])
+                if (r >= reach && d <= (r - reach) * (r - reach)) {
+                    // The whole square lies under this pass: nothing shows in it.
+                    top = mark
+                    return
+                }
+                if (d <= (r + reach) * (r + reach)) push(j)
+            }
+            val passEnd = top
+            if (passEnd == inkEnd || half * 2f <= SHOWING_SMALLEST || ++looked > HIDDEN_SQUARES) {
+                // No pass near, or the square is small enough: the ink near it counts as showing.
+                for (m in mark until inkEnd) shows[ids[m]] = true
+                top = mark
+                return
+            }
+            val q = half / 2f
+            show(shows, cx - q, cy - q, q, mark, inkEnd, inkEnd, passEnd)
+            show(shows, cx + q, cy - q, q, mark, inkEnd, inkEnd, passEnd)
+            show(shows, cx - q, cy + q, q, mark, inkEnd, inkEnd, passEnd)
+            show(shows, cx + q, cy + q, q, mark, inkEnd, inkEnd, passEnd)
+            top = mark
+        }
+
+        private fun square(cx: Float, cy: Float, half: Float, i0: Int, i1: Int, q0: Int, q1: Int): Boolean {
+            if (++looked > HIDDEN_SQUARES) return false
+            // From the square's middle to its corners.
+            val reach = half * 1.41422f
+            val mark = top
+            var inkAtMiddle = false
+            var k = i0
+            while (k < i1) {
+                val j = ids[k++]
+                val o = j * 5
+                val r = ink[o + 4] + soft
+                val d = dist2(cx, cy, ink[o], ink[o + 1], ink[o + 2], ink[o + 3])
+                if (d <= r * r) inkAtMiddle = true
+                if (d <= (r + reach) * (r + reach)) push(j)
+            }
+            val inkEnd = top
+            // No ink reaches into the square.
+            if (inkEnd == mark) return true
+            var passAtMiddle = false
+            k = q0
+            while (k < q1) {
+                val j = ids[k++]
+                val o = j * 5
+                val r = pass[o + 4]
+                val d = dist2(cx, cy, pass[o], pass[o + 1], pass[o + 2], pass[o + 3])
+                if (r >= reach && d <= (r - reach) * (r - reach)) {
+                    // The whole square lies under this pass.
+                    top = mark
+                    return true
+                }
+                if (d <= r * r) passAtMiddle = true
+                if (d <= (r + reach) * (r + reach)) push(j)
+            }
+            val passEnd = top
+            if ((inkAtMiddle && !passAtMiddle) || half * 2f <= HIDDEN_SMALLEST) {
+                top = mark
+                return false
+            }
+            val q = half / 2f
+            val ok = square(cx - q, cy - q, q, mark, inkEnd, inkEnd, passEnd) &&
+                square(cx + q, cy - q, q, mark, inkEnd, inkEnd, passEnd) &&
+                square(cx - q, cy + q, q, mark, inkEnd, inkEnd, passEnd) &&
+                square(cx + q, cy + q, q, mark, inkEnd, inkEnd, passEnd)
+            top = mark
+            return ok
+        }
+    }
+
+    /** How far a pass's left out points may lie from the line that takes their place, in points. */
+    private const val HIDDEN_THIN = 0.05f
+
+    /**
+     * A pass (its radius, then x, y pairs) with fewer points: a run of points within
+     * [HIDDEN_THIN] of the line from its first to its last is that line alone, and the radius is
+     * that much smaller, so the new pass covers nothing the old one did not.
+     */
+    private fun thinned(p: FloatArray): FloatArray {
+        val count = (p.size - 1) / 2
+        if (count < 3) return p
+        val out = FloatArray(p.size)
+        out[0] = p[0] - HIDDEN_THIN
+        var o = 1
+        var a = 0
+        while (true) {
+            out[o++] = p[1 + a * 2]
+            out[o++] = p[2 + a * 2]
+            if (a >= count - 1) break
+            // The farthest point the run can end on, at most 24 on.
+            var b = a + 1
+            while (b + 1 < count && b + 1 - a <= 24) {
+                var fits = true
+                for (m in a + 1..b) {
+                    if (dist2(p[1 + m * 2], p[2 + m * 2], p[1 + a * 2], p[2 + a * 2], p[3 + b * 2], p[4 + b * 2]) > HIDDEN_THIN * HIDDEN_THIN) {
+                        fits = false
+                        break
+                    }
+                }
+                if (!fits) break
+                b++
+            }
+            a = b
+        }
+        return out.copyOf(o)
+    }
+
+    /** The distance from a spot to a line, times itself. */
+    private fun dist2(px: Float, py: Float, ax: Float, ay: Float, bx: Float, by: Float): Float {
+        val dx = bx - ax
+        val dy = by - ay
+        val len2 = dx * dx + dy * dy
+        val t = if (len2 == 0f) 0f else (((px - ax) * dx + (py - ay) * dy) / len2).coerceIn(0f, 1f)
+        val ex = px - (ax + dx * t)
+        val ey = py - (ay + dy * t)
+        return ex * ex + ey * ey
+    }
+
+    /**
+     * The page without what the area eraser has wiped away of its Paintbrush strokes, or null
+     * when there is nothing to take off: a stroke with nothing left to show goes ([brushHidden],
+     * by its saved passes), and a stroke with something left is cut down to its parts that still
+     * show ([trimmed] for the Textured brush, [trimmedSmooth] for the Smooth one). For a page that is being put away: what is taken off here cannot be brought
+     * back by Undo. Any thread.
+     */
+    fun withoutHidden(page: Page, ptPerDp: Float): Page? {
+        var kept: ArrayList<Item>? = null
+        for ((i, item) in page.itemsList.withIndex()) {
+            var next: Item? = item
+            if (item.kindCase == Item.KindCase.STROKE && item.stroke.erasedCount > 0) {
+                val s = item.stroke
+                val textured = TexturedInk.isTextured(s)
+                if (InkShapes.isSmoothBrush(s) || textured) {
+                    if (brushHidden(s, brushPasses(s), ptPerDp)) {
+                        next = null
+                    } else {
+                        val less = try {
+                            if (textured) trimmed(s, ptPerDp) else trimmedSmooth(s, ptPerDp)
+                        } catch (e: Exception) {
+                            null
+                        }
+                        if (less != null) next = Item.newBuilder().setId(NoteFormat.newItemId()).setStroke(less).build()
+                    }
+                }
+            }
+            if (next !== item && kept == null) kept = ArrayList(page.itemsList.subList(0, i))
+            if (next != null) kept?.add(next)
+        }
+        val left = kept ?: return null
+        return page.toBuilder().clearItems().addAllItems(left).build()
+    }
+
+    /**
+     * A Smooth Paintbrush stroke cut down to the parts of it that still show (item 661), or null
+     * when there is nothing worth throwing away or it cannot be done safely. The stroke stays
+     * one stroke: its points become the points of its parts, each part keeps how far along the
+     * whole stroke it starts, and the stroke keeps how long it was, so every point is as wide
+     * as before (the taper). A stretch is thrown away only when all its ink lies wholly under
+     * the passes. Before it is handed back, the new stroke's widths are compared with the old
+     * ones at every point kept: if one differs, null. A stroke that picked up colors is left
+     * whole.
+     */
+    private fun trimmedSmooth(s: Stroke, ptPerDp: Float): Stroke? {
+        if (s.width <= 0f || s.erasedCount == 0) return null
+        if (s.paintMixing && s.hasMix()) return null
+        if (s.pressureCount > 0 || s.tiltCount > 0 || s.leanCount > 0) return null
+        val n = min(s.dxCount, s.dyCount)
+        if (n < 2) return null
+        val ix = IntArray(n)
+        val iy = IntArray(n)
+        var x = 0
+        var y = 0
+        for (i in 0 until n) {
+            x += s.getDx(i)
+            y += s.getDy(i)
+            ix[i] = x
+            iy[i] = y
+        }
+        val xs = FloatArray(n) { ix[it] / 100f }
+        val ys = FloatArray(n) { iy[it] / 100f }
+        val starts = BrushInk.startsOf(s, n) ?: BooleanArray(n).also { it[0] = true }
+        val along = BrushInk.alongOf(s, xs, ys)
+        val length = BrushInk.lengthOf(s, xs, ys)
+        val halves = BrushInk.halvesOf(s, xs, ys)
+        if (length <= 0f) return null
+        // The ink: line i runs from point i - 1 to point i, as wide as the wider of the two. A
+        // point that starts a part has no line; its place holds a spot of no size.
+        val ink = FloatArray(n * 5)
+        for (i in 0 until n) {
+            val a = if (starts[i]) i else i - 1
+            ink[i * 5] = xs[a]
+            ink[i * 5 + 1] = ys[a]
+            ink[i * 5 + 2] = xs[i]
+            ink[i * 5 + 3] = ys[i]
+            ink[i * 5 + 4] = if (starts[i]) 0f else max(halves[a], halves[i])
+        }
+        val margin = HIDDEN_MARGIN_DP * ptPerDp
+        val passes = brushPasses(s)
+        var x0 = Float.MAX_VALUE
+        var y0 = Float.MAX_VALUE
+        var x1 = -Float.MAX_VALUE
+        var y1 = -Float.MAX_VALUE
+        for (i in 0 until n) {
+            val r = halves[i] + margin
+            x0 = min(x0, xs[i] - r)
+            y0 = min(y0, ys[i] - r)
+            x1 = max(x1, xs[i] + r)
+            y1 = max(y1, ys[i] + r)
+        }
+        val lines = passLines(passes, margin)
+        val shows = Squares(ink, n, margin / 2f, lines, lines.size / 5)
+            .showing((x0 + x1) / 2f, (y0 + y1) / 2f, max(x1 - x0, y1 - y0) / 2f)
+        // A short stretch that does not show is kept: a part costs more than it saves.
+        val live = BooleanArray(n) { !starts[it] && shows[it] }
+        var c = 1
+        while (c < n) {
+            if (starts[c] || live[c]) {
+                c++
+                continue
+            }
+            var e = c
+            while (e + 1 < n && !starts[e + 1] && !live[e + 1]) e++
+            if (e - c + 1 < TRIM_LINES) for (k in c..e) live[k] = true
+            c = e + 1
+        }
+        val b = s.toBuilder().clearDx().clearDy().clearParts().clearErased().setLength(length)
+        val kept = BooleanArray(n)
+        val from = ArrayList<Int>()
+        var dropped = false
+        var px = 0
+        var py = 0
+        c = 1
+        while (c < n) {
+            if (starts[c]) {
+                c++
+                continue
+            }
+            if (!live[c]) {
+                dropped = true
+                c++
+                continue
+            }
+            var e = c
+            while (e + 1 < n && !starts[e + 1] && live[e + 1]) e++
+            // Lines c to e: points c - 1 to e.
+            val part = com.atlvscw.slivernotes.proto.BrushPart.newBuilder().setPoints(e - c + 2)
+            if (along[c - 1] == 0f) part.setFirst(true) else part.setWalked(along[c - 1])
+            b.addParts(part)
+            for (i in c - 1..e) {
+                b.addDx(ix[i] - px)
+                b.addDy(iy[i] - py)
+                px = ix[i]
+                py = iy[i]
+                from.add(i)
+            }
+            for (k in c..e) kept[k] = true
+            c = e + 1
+        }
+        if (!dropped || from.isEmpty()) return null
+        keepTouching(b, passes, ink, kept, margin) ?: return null
+        val next = b.build()
+        // The check: every point kept is as wide as it was.
+        val (nx, ny) = BrushInk.pointsOf(next)
+        if (nx.size != from.size) return null
+        val now = BrushInk.halvesOf(next, nx, ny)
+        for (k in from.indices) {
+            val i = from[k]
+            if (nx[k].toRawBits() != xs[i].toRawBits() || ny[k].toRawBits() != ys[i].toRawBits()) return null
+            if (now[k].toRawBits() != halves[i].toRawBits()) return null
+        }
+        return next
+    }
+
+    /**
+     * Adds to [b] the stretches of [passes] that still touch what is left of a stroke: the lines
+     * of [ink] (five numbers each) marked in [kept]. A stretch that touches none of them is left
+     * out. The page is cut into squares for it, so a pass that only comes near may stay too.
+     * Returns the box around what is left, or null when it cannot be done.
+     */
+    private fun keepTouching(b: Stroke.Builder, passes: List<FloatArray>, ink: FloatArray, kept: BooleanArray, margin: Float): FloatArray? {
+        var l = Float.MAX_VALUE
+        var t = Float.MAX_VALUE
+        var r = -Float.MAX_VALUE
+        var bt = -Float.MAX_VALUE
+        for (k in 0 until kept.size) {
+            if (!kept[k]) continue
+            val o = k * 5
+            val pad = ink[o + 4] + margin + 1f
+            l = min(l, min(ink[o], ink[o + 2]) - pad)
+            t = min(t, min(ink[o + 1], ink[o + 3]) - pad)
+            r = max(r, max(ink[o], ink[o + 2]) + pad)
+            bt = max(bt, max(ink[o + 1], ink[o + 3]) + pad)
+        }
+        val cw = ceil((r - l) / TRIM_CELL).toInt() + 1
+        val ch = ceil((bt - t) / TRIM_CELL).toInt() + 1
+        if (cw <= 0 || ch <= 0 || cw.toLong() * ch > 4_000_000L) return null
+        val reached = BooleanArray(cw * ch)
+        for (k in 0 until kept.size) {
+            if (!kept[k]) continue
+            val o = k * 5
+            val pad = ink[o + 4] + margin + 1f
+            val ca = floor((min(ink[o], ink[o + 2]) - pad - l) / TRIM_CELL).toInt().coerceIn(0, cw - 1)
+            val cb = floor((max(ink[o], ink[o + 2]) + pad - l) / TRIM_CELL).toInt().coerceIn(0, cw - 1)
+            val ra = floor((min(ink[o + 1], ink[o + 3]) - pad - t) / TRIM_CELL).toInt().coerceIn(0, ch - 1)
+            val rb = floor((max(ink[o + 1], ink[o + 3]) + pad - t) / TRIM_CELL).toInt().coerceIn(0, ch - 1)
+            for (yy in ra..rb) for (xx in ca..cb) reached[yy * cw + xx] = true
+        }
+        fun touches(ax: Float, ay: Float, bx: Float, by: Float, radius: Float): Boolean {
+            val a0 = min(ax, bx) - radius
+            val a1 = max(ax, bx) + radius
+            val b0 = min(ay, by) - radius
+            val b1 = max(ay, by) + radius
+            if (a1 < l || a0 > r || b1 < t || b0 > bt) return false
+            val ca = floor((a0 - l) / TRIM_CELL).toInt().coerceIn(0, cw - 1)
+            val cb = floor((a1 - l) / TRIM_CELL).toInt().coerceIn(0, cw - 1)
+            val ra = floor((b0 - t) / TRIM_CELL).toInt().coerceIn(0, ch - 1)
+            val rb = floor((b1 - t) / TRIM_CELL).toInt().coerceIn(0, ch - 1)
+            for (yy in ra..rb) for (xx in ca..cb) if (reached[yy * cw + xx]) return true
+            return false
+        }
+        for (p in passes) {
+            val points = (p.size - 1) / 2
+            if (points < 1) continue
+            if (points == 1) {
+                if (touches(p[1], p[2], p[1], p[2], p[0])) b.addErased(erasePath(p))
+                continue
+            }
+            // Each stretch of the pass whose lines touch what is left stays, as a pass of its own.
+            var k = 0
+            while (k < points - 1) {
+                if (!touches(p[1 + k * 2], p[2 + k * 2], p[3 + k * 2], p[4 + k * 2], p[0])) {
+                    k++
+                    continue
+                }
+                var e = k
+                while (e + 1 < points - 1 && touches(p[3 + e * 2], p[4 + e * 2], p[5 + e * 2], p[6 + e * 2], p[0])) e++
+                // Lines k to e: points k to e + 1.
+                val piece = FloatArray(1 + (e - k + 2) * 2)
+                piece[0] = p[0]
+                System.arraycopy(p, 1 + k * 2, piece, 1, piece.size - 1)
+                b.addErased(erasePath(piece))
+                k = e + 1
+            }
+        }
+        return floatArrayOf(l, t, r, bt)
+    }
+
+    /**
+     * A Textured Paintbrush stroke cut down to the parts of it that still show (item 661; the
+     * designer: what is erased is gone from the note once it closes), or null when there is
+     * nothing worth throwing away or it cannot be done safely.
+     *
+     * The stroke stays one stroke. Its points become the points of its parts, one part after
+     * another; each part keeps the brush's state at its first point ([TexturedLayout.Mark]), so
+     * its stamps fall exactly where the whole stroke laid them. A stretch is thrown away only
+     * when every stamp of it lies wholly under the passes. The passes keep only the stretches
+     * that still touch what is left, the whole stroke's pass counts are kept over what is left,
+     * and of its mixed colors only the rows a kept stamp lies in. Before it is handed back, the new stroke's stamps are laid and compared with the
+     * old stroke's kept ones, number for number: if any differs, null.
+     */
+    private fun trimmed(s: Stroke, ptPerDp: Float): Stroke? {
+        if (s.width <= 0f || s.erasedCount == 0) return null
+        // The Paintbrush keeps nothing else for each point; a stroke that does is left alone.
+        if (s.pressureCount > 0 || s.tiltCount > 0 || s.leanCount > 0) return null
+        val n = min(s.dxCount, s.dyCount)
+        if (n < 2) return null
+        val ix = IntArray(n)
+        val iy = IntArray(n)
+        var x = 0
+        var y = 0
+        for (i in 0 until n) {
+            x += s.getDx(i)
+            y += s.getDy(i)
+            ix[i] = x
+            iy[i] = y
+        }
+        val xs = FloatArray(n) { ix[it] / 100f }
+        val ys = FloatArray(n) { iy[it] / 100f }
+        val marks = ArrayList<TexturedLayout.Mark>()
+        val plain = TexturedInk.stampsPlain(s, xs, ys, ptPerDp, marks)
+        val total = plain.settledCount
+        val m = marks.size
+        if (total == 0 || m < 2 || marks[m - 1].stamps != total) return null
+        // Which stamps still show.
+        val ink = stampInk(plain)
+        val margin = HIDDEN_MARGIN_DP * ptPerDp
+        val passes = brushPasses(s)
+        var x0 = Float.MAX_VALUE
+        var y0 = Float.MAX_VALUE
+        var x1 = -Float.MAX_VALUE
+        var y1 = -Float.MAX_VALUE
+        for (k in 0 until total) {
+            val o = k * 5
+            val r = ink[o + 4] + margin
+            x0 = min(x0, min(ink[o], ink[o + 2]) - r)
+            y0 = min(y0, min(ink[o + 1], ink[o + 3]) - r)
+            x1 = max(x1, max(ink[o], ink[o + 2]) + r)
+            y1 = max(y1, max(ink[o + 1], ink[o + 3]) + r)
+        }
+        val lines = passLines(passes, margin)
+        val shows = Squares(ink, total, margin / 2f, lines, lines.size / 5)
+            .showing((x0 + x1) / 2f, (y0 + y1) / 2f, max(x1 - x0, y1 - y0) / 2f)
+        // The stamp runs: the stamps laid from one used pen reading to the next. Run c ends at
+        // mark c; a mark that starts a part ends none. 1: it shows, 2: it does not, 0: no stamps.
+        val run = ByteArray(m)
+        for (c in 1 until m) {
+            if (marks[c].start) {
+                // A part of one point holds no run; such a stroke is left alone.
+                if (marks[c - 1].start) return null
+                continue
+            }
+            var any = false
+            for (k in marks[c - 1].stamps until marks[c].stamps) if (shows[k]) {
+                any = true
+                break
+            }
+            run[c] = if (any) 1 else if (marks[c].stamps > marks[c - 1].stamps) 2 else 0
+        }
+        if (marks[m - 1].start) return null
+        // A run with no stamps goes with the run before it in its part, or else the one after.
+        for (c in 1 until m) if (!marks[c].start && run[c] == 0.toByte() && !marks[c - 1].start) run[c] = run[c - 1]
+        for (c in m - 1 downTo 1) if (!marks[c].start && run[c] == 0.toByte()) run[c] = if (c + 1 < m && !marks[c + 1].start) run[c + 1] else 2
+        // A short stretch that does not show is kept: a part costs more than it saves.
+        var c = 1
+        while (c < m) {
+            if (marks[c].start || run[c] != 2.toByte()) {
+                c++
+                continue
+            }
+            var e = c
+            while (e + 1 < m && !marks[e + 1].start && run[e + 1] == 2.toByte()) e++
+            if (e - c + 1 < TRIM_RUNS) for (k in c..e) run[k] = 1
+            c = e + 1
+        }
+        // The parts that are left: each a stretch of runs that show, inside one old part.
+        val b = s.toBuilder().clearDx().clearDy().clearParts().clearErased().clearCounts()
+        val keptStamps = BooleanArray(total)
+        var dropped = false
+        var parts = 0
+        var px = 0
+        var py = 0
+        c = 1
+        while (c < m) {
+            if (marks[c].start) {
+                c++
+                continue
+            }
+            if (run[c] != 1.toByte()) {
+                dropped = true
+                c++
+                continue
+            }
+            var e = c
+            while (e + 1 < m && !marks[e + 1].start && run[e + 1] == 1.toByte()) e++
+            val from = marks[c - 1]
+            val part = com.atlvscw.slivernotes.proto.BrushPart.newBuilder().setPoints(marks[e].point - from.point + 1)
+            if (from.first) {
+                part.setFirst(true)
+            } else {
+                part.setCarry(from.carry).setDirX(from.dirX).setDirY(from.dirY).setTurn(from.turn)
+                    .setWasX(from.wasX).setWasY(from.wasY).setAtX(from.atX).setAtY(from.atY)
+                    .setHasAt(from.hasAt).setSkip(from.skip).setWalked(from.walked)
+            }
+            b.addParts(part)
+            parts++
+            for (i in from.point..marks[e].point) {
+                b.addDx(ix[i] - px)
+                b.addDy(iy[i] - py)
+                px = ix[i]
+                py = iy[i]
+            }
+            for (k in from.stamps until marks[e].stamps) keptStamps[k] = true
+            c = e + 1
+        }
+        if (!dropped || parts == 0) return null
+        val box = keepTouching(b, passes, ink, keptStamps, margin) ?: return null
+        val l = box[0]
+        val t = box[1]
+        val r = box[2]
+        val bt = box[3]
+        TexturedInk.countsOf(s, ptPerDp, l, t, r, bt)?.let { b.setCounts(it) }
+        val old = TexturedInk.stampsOf(s, ptPerDp) ?: return null
+        val each = TexturedStamps.EACH
+        val oldTail = old.tail.size / each
+        if (old.settledCount + oldTail != total) return null
+        // The mixed colors: only the rows a kept stamp lies in stay with the stroke.
+        val oldMix = old.mixes
+        val lanes = TexturedMixer.LANES
+        if (oldMix != null && s.hasMix()) {
+            val used = BooleanArray(s.mix.stepCount + 1)
+            if (oldMix.size == used.size * lanes) {
+                for (k in 0 until total) {
+                    if (!keptStamps[k]) continue
+                    val row = (if (k < old.settledCount) old.settled[k * each + 4] else old.tail[(k - old.settledCount) * each + 4]).toInt()
+                    if (row in used.indices) used[row] = true
+                }
+                TexturedMixer.cut(s, used)?.let { b.setMix(it) }
+            }
+        }
+        val next = b.build()
+        // The check: the new stroke's stamps against the old stroke's kept ones.
+        val new = TexturedInk.stampsOf(next, ptPerDp) ?: return null
+        if (new.tail.isNotEmpty()) return null
+        val newMix = new.mixes
+        if ((oldMix == null) != (newMix == null)) return null
+        var at = 0
+        for (k in 0 until total) {
+            if (!keptStamps[k]) continue
+            if (at >= new.settledCount) return null
+            val from = if (k < old.settledCount) old.settled else old.tail
+            val o = (if (k < old.settledCount) k else k - old.settledCount) * each
+            // Where it lies, its angle and its turn: the very same numbers.
+            for (f in 0 until 4) if (from[o + f].toRawBits() != new.settled[at * each + f].toRawBits()) return null
+            // Its row of mixed colors may have a new number; its 16 colors must be the same.
+            if (oldMix != null && newMix != null) {
+                val was = from[o + 4].toInt() * lanes
+                val now = new.settled[at * each + 4].toInt() * lanes
+                if (was < 0 || now < 0 || was + lanes > oldMix.size || now + lanes > newMix.size) return null
+                for (j in 0 until lanes) if (oldMix[was + j] != newMix[now + j]) return null
+            } else if (from[o + 4].toRawBits() != new.settled[at * each + 4].toRawBits()) {
+                return null
+            }
+            // The paint fills in the same there.
+            val was = (((old.passes?.at(from[o], from[o + 1]) ?: 0f) - 1.3f) / 0.9f).coerceIn(0f, 1f)
+            val now = (((new.passes?.at(from[o], from[o + 1]) ?: 0f) - 1.3f) / 0.9f).coerceIn(0f, 1f)
+            if (kotlin.math.abs(was - now) > 0.002f) return null
+            at++
+        }
+        if (at != new.settledCount) return null
+        return next
     }
 
     /**
@@ -939,6 +1753,8 @@ object InkErase {
             Pens.PENCIL -> PencilInk.boxPad(s.width, InkShapes.ptPerDp)
             Pens.FOUNTAIN -> s.width * FountainInk.MAX_HALF
             Pens.CALLIGRAPHY -> s.width * CalligraphyInk.MAX_REACH
+            // The Textured Paintbrush's stamps reach past its width.
+            Pens.BRUSH -> if (TexturedInk.isTextured(s)) TexturedInk.reach(s.width, InkShapes.ptPerDp) else s.width / 2f
             // The Highlighter's flat (square) ends reach farther at a slant.
             Pens.HIGHLIGHTER -> s.width * 0.72f
             else -> s.width / 2f

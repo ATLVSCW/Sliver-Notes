@@ -57,7 +57,13 @@ class InkShape(
     val glaze: Boolean = false,
     /** The Smooth Paintbrush, with or without picked up color: its finished ink is painted by the chip. */
     val brush: Boolean = false,
-)
+    /** The Textured Paintbrush only (item 18.3.2): its stamps ([TexturedInk]). It has no outline. */
+    val textured: TexturedStamps? = null,
+) {
+    /** The Smooth Paintbrush only: how it was last asked for on its page, and its kept pictures ([SmoothKept]). */
+    @Volatile
+    internal var seen: SmoothSeen? = null
+}
 
 /**
  * The new drawing engine's first piece: kept shapes. The
@@ -89,12 +95,9 @@ object InkShapes {
     fun builds(s: Stroke): Boolean =
         (s.tool == Pens.BALLPOINT && s.styleValue in SOLID..BallpointLine.DOTTED) ||
             s.tool == Pens.FOUNTAIN || s.tool == Pens.CALLIGRAPHY || s.tool == Pens.PENCIL ||
-            isSmoothBrush(s) || Pens.behind(s.tool)
+            isSmoothBrush(s) || TexturedInk.isTextured(s) || Pens.behind(s.tool)
 
-    /**
-     * The Smooth Paintbrush (item 18.3.1; the designer). The Textured brush is not drawn yet; its
-     * own step comes next.
-     */
+    /** The Smooth Paintbrush (item 18.3.1; the designer). The Textured brush has its own file ([TexturedInk]). */
     fun isSmoothBrush(s: Stroke): Boolean = s.tool == Pens.BRUSH && s.styleValue == SOLID
 
     /** The Pencil (items 18.4, 18.5): its ink is a kept texture, and the area eraser carves it. */
@@ -111,6 +114,7 @@ object InkShapes {
         s.tool == Pens.FOUNTAIN -> fountain(id, s)
         s.tool == Pens.CALLIGRAPHY -> calligraphy(id, s)
         isSmoothBrush(s) -> smoothBrush(id, s)
+        TexturedInk.isTextured(s) -> texturedBrush(id, s)
         s.tool == Pens.HIGHLIGHTER -> evenLine(id, s, pen, Paint.Cap.SQUARE)
         s.tool == Pens.MARKER -> evenLine(id, s, pen, Paint.Cap.ROUND)
         isTapered(s) -> ballpointTapered(id, s)
@@ -206,6 +210,7 @@ object InkShapes {
     /** A stroke's shape left its page; a Pencil's is kept for a while, with its texture. */
     fun retire(shape: InkShape) {
         if (shape.pencil != null) retired.put(shape.id, shape)
+        SmoothKept.letGo(shape)
     }
 
     /** The area eraser made stroke [id] out of stroke [from] by wiping one more pass out of it. */
@@ -219,6 +224,7 @@ object InkShapes {
         retired.evictAll()
         carvedFrom.clear()
         mixes.evictAll()
+        SmoothKept.lowMemory()
     }
 
     private val noOutline = Path()
@@ -357,7 +363,16 @@ object InkShapes {
         if (n == 0) return null
         val halves = BrushInk.halvesOf(s, xs, ys)
         val outline = Path()
-        FountainInk.outline(outline, xs, ys, halves, 0, n, UNITS)
+        if (TexturedInk.hasParts(s, n)) {
+            // A stroke that holds only parts of itself: no ink joins one part to the next.
+            var from = 0
+            for (p in s.partsList) {
+                FountainInk.outline(outline, xs, ys, halves, from, from + p.points, UNITS)
+                from += p.points
+            }
+        } else {
+            FountainInk.outline(outline, xs, ys, halves, 0, n, UNITS)
+        }
         if (outline.isEmpty) return null
         val box = RectF()
         outline.computeBounds(box, true)
@@ -379,6 +394,20 @@ object InkShapes {
      * every move, with the very same points and colors (the designer, Build 139: "the eraser is
      * slow"); its picture is taken from here, not worked out again each time.
      */
+    /**
+     * The Textured Paintbrush (item 18.3.2): its stamps, laid from the saved points the way the
+     * live stroke lays them, with what the area eraser took kept beside them ([InkShape.cut]).
+     */
+    private fun texturedBrush(id: Long, s: Stroke): InkShape? {
+        val stamps = TexturedInk.stampsOf(s, ptPerDp) ?: return null
+        return InkShape(
+            id, s.color, noOutline, stamps.left, stamps.top, stamps.right, stamps.bottom,
+            cut = BrushInk.erasedShape(s, UNITS),
+            brush = true,
+            textured = stamps,
+        )
+    }
+
     private val mixes = object : LruCache<com.atlvscw.slivernotes.proto.BrushMix, MixKept>(48 * 1024 * 1024) {
         override fun sizeOf(key: com.atlvscw.slivernotes.proto.BrushMix, value: MixKept) = value.mesh.count * 12 + 64
     }
@@ -497,6 +526,44 @@ object InkShapes {
         shape.cut?.let { canvas.drawPath(Path(it), chipWipe.get()!!) }
         mix.draw(canvas, chipColors.get()!!, l - UNITS, t - UNITS, r + UNITS, b + UNITS)
         canvas.restoreToCount(layer)
+    }
+
+    /**
+     * One Smooth Paintbrush stroke with picked up colors at the pen lift (item 628), from the
+     * page's top left at the canvas origin, laid straight onto a plain picture by the CPU. It
+     * takes the same steps as the GPU's way ([drawMixedChip]), so the stroke looks the same when
+     * the GPU paints its box again later. Handing one stroke to the GPU and bringing its picture
+     * back took far longer than drawing it.
+     */
+    fun drawMixedStraight(canvas: Canvas, shape: InkShape, scale: Float) {
+        val mix = shape.mix ?: return
+        val count = canvas.save()
+        canvas.scale(scale / UNITS, scale / UNITS)
+        drawMixedChip(canvas, shape, mix)
+        canvas.restoreToCount(count)
+    }
+
+    /**
+     * One Smooth Paintbrush stroke, whole, for its kept picture ([SmoothKept], item 651): the
+     * same steps [draw] takes for it on the chip, in a copy of its own. The canvas is the
+     * chip's, sized to the outline's numbers.
+     */
+    internal fun brushOnce(canvas: Canvas, shape: InkShape, fill: Paint) {
+        val mix = shape.mix
+        if (mix != null) {
+            drawMixedChip(canvas, shape, mix)
+            return
+        }
+        fill.color = shape.color
+        val cut = shape.cut
+        if (cut != null) {
+            val inner = canvas.save()
+            canvas.clipOutPath(cut)
+            canvas.drawPath(shape.outline, fill)
+            canvas.restoreToCount(inner)
+        } else {
+            canvas.drawPath(shape.outline, fill)
+        }
     }
 
     private fun linePaint() = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -634,7 +701,7 @@ object InkShapes {
      * Fills [shapes] at [scale] pixels per point, from the page's top left at the canvas origin.
      * A see-through color is laid down once for the whole stroke, since the stroke is one shape.
      */
-    fun draw(canvas: Canvas, shapes: List<InkShape>, scale: Float, fill: Paint) {
+    fun draw(canvas: Canvas, shapes: List<InkShape>, scale: Float, fill: Paint, keep: Boolean = false) {
         if (shapes.isEmpty()) return
         // Outlines are filled with the canvas sized to their numbers; a Pencil's texture is laid
         // down pixel for pixel, with the canvas as it came.
@@ -655,10 +722,23 @@ object InkShapes {
                 count = canvas.save()
                 canvas.scale(scale / UNITS, scale / UNITS)
             }
+            if (keep && shape.brush && shape.textured == null && canvas.isHardwareAccelerated) {
+                // A finished Smooth Paintbrush stroke on its page: laid down from its kept
+                // picture, when it has one (item 651).
+                if (SmoothKept.lay(canvas, shape, scale, fill)) {
+                    continue
+                }
+            }
             val mix = shape.mix
             if (mix != null) {
                 // The Smooth Paintbrush with picked up colors: its own way of drawing.
                 drawMixed(canvas, shape, mix)
+                continue
+            }
+            val textured = shape.textured
+            if (textured != null) {
+                // The Textured Paintbrush: its own way of drawing.
+                TexturedInk.draw(canvas, textured, shape.color, UNITS, scale, shape.cut)
                 continue
             }
             fill.color = shape.color

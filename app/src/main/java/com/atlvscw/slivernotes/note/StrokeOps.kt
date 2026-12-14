@@ -162,6 +162,16 @@ object StrokeOps {
             val cell = if (u.cell > 0f) u.cell else 1.5f
             b.setUnder(u.toBuilder().setX(u.x + (dx / cell).roundToInt()).setY(u.y + (dy / cell).roundToInt()))
         }
+        // A Paintbrush stroke that holds only parts of itself: where each part's last stamp was
+        // laid moves with it, and its pass counts move by whole squares.
+        for (e in 0 until b.partsCount) {
+            val part = b.getParts(e)
+            if (!part.first) b.setParts(e, part.toBuilder().setAtX(part.atX + ix / 100f).setAtY(part.atY + iy / 100f))
+        }
+        if (s.hasCounts() && s.counts.cell > 0f) {
+            val u = s.counts
+            b.setCounts(u.toBuilder().setX(u.x + (dx / u.cell).roundToInt()).setY(u.y + (dy / u.cell).roundToInt()))
+        }
         return item.toBuilder().setId(id).setStroke(b).build()
     }
 
@@ -241,6 +251,23 @@ object StrokeOps {
             val g = UnderGrid.of(s)
             if (g == null) bld.clearUnder() else turnedUnder(g, a, b, c, d, tx, ty)?.write(bld) ?: bld.clearUnder()
         }
+        // A Paintbrush stroke that holds only parts of itself: each part's state goes through
+        // the same change (where its last stamp was, its directions, how far along it starts).
+        // Its pass counts are pinned to the page and cannot be turned; they are let go.
+        if (k > 0f) for (e in 0 until bld.partsCount) {
+            val part = bld.getParts(e)
+            if (part.first) continue
+            bld.setParts(
+                e,
+                part.toBuilder()
+                    .setAtX(a * part.atX + b * part.atY + tx).setAtY(c * part.atX + d * part.atY + ty)
+                    .setDirX((a * part.dirX + b * part.dirY) / k).setDirY((c * part.dirX + d * part.dirY) / k)
+                    .setWasX((a * part.wasX + b * part.wasY) / k).setWasY((c * part.wasX + d * part.wasY) / k)
+                    .setWalked(part.walked * k),
+            )
+        }
+        if (s.hasCounts()) bld.clearCounts()
+        if (s.length > 0f) bld.setLength(s.length * k)
         return item.toBuilder().setId(id).setStroke(bld).build()
     }
 

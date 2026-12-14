@@ -16,6 +16,7 @@ import com.atlvscw.slivernotes.note.StrokeClipboard
 import com.atlvscw.slivernotes.note.StrokeOps
 import com.atlvscw.slivernotes.note.WidthColor
 import com.atlvscw.slivernotes.proto.Item
+import kotlinx.coroutines.launch
 import kotlin.math.max
 import kotlin.math.min
 
@@ -123,6 +124,61 @@ class LassoEdit(val session: NoteSession) {
         val pageId = s.pageId
         clear()
         onBake(pageId, ids)
+    }
+
+    /** Save as sticker's work, off the screen's own work. */
+    private val stickerScope = kotlinx.coroutines.MainScope()
+
+    /**
+     * Save as sticker for lassoed handwriting (item 616): the selected strokes, as they look on
+     * the page, go into the stickers (and the Sliver Stickers folder) as a see-through PNG, cut to
+     * the strokes with a small margin, at 300 dots to the inch and at most 2048 pixels on its long
+     * side. The selection stays as it is.
+     */
+    fun saveAsSticker(context: android.content.Context) {
+        val s = selected ?: return
+        val list = selectedItems()
+        if (list.isEmpty()) return
+        more = false
+        askBake = false
+        val app = context.applicationContext
+        val page = InkPages.page(session.inkKey, s.pageId) ?: return
+        val box = StrokeOps.box(list) ?: s.box
+        stickerScope.launch {
+            val png = try {
+                val pad = 4f
+                val left = box[0] - pad
+                val top = box[1] - pad
+                val w = (box[2] - box[0]) + pad * 2f
+                val h = (box[3] - box[1]) + pad * 2f
+                val scale = min(300f / 72f, 2048f / max(1f, max(w, h)))
+                val out = android.graphics.Bitmap.createBitmap(
+                    max(1, kotlin.math.ceil(w * scale).toInt()),
+                    max(1, kotlin.math.ceil(h * scale).toInt()),
+                    android.graphics.Bitmap.Config.ARGB_8888,
+                )
+                val canvas = android.graphics.Canvas(out)
+                canvas.translate(-left * scale, -top * scale)
+                // Only the selected strokes: a page of its own, drawn by the ink's own thread
+                // under a name no kept page has, so its shapes are made from these strokes alone.
+                val only = page.toBuilder().clearItems().addAllItems(list).build()
+                InkPages.drawThumbInk(session.inkKey, s.pageId + "#sticker", only, canvas, scale)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val dir = java.io.File(app.cacheDir, "sticker_save")
+                    dir.mkdirs()
+                    dir.listFiles()?.forEach { it.delete() }
+                    val f = java.io.File(dir, "Sticker.png")
+                    f.outputStream().use { out.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                    out.recycle()
+                    f
+                }
+            } catch (e: Exception) {
+                android.util.Log.w("SliverNotes", "Handwriting could not be saved as a sticker", e)
+                null
+            }
+            val failed = if (png == null) 1 else com.atlvscw.slivernotes.storage.StickerStore.add(app, listOf(android.net.Uri.fromFile(png)))
+            message(if (failed == 0) "Saved as sticker" else "This handwriting could not be saved as a sticker.")
+        }
     }
 
     /** True while the Change style panel is open (item 35): the menu hides. */
