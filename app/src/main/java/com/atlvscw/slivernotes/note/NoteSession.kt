@@ -1111,6 +1111,31 @@ class NoteSession private constructor(
         }
     }
 
+    /**
+     * The note is being put away: the pages changed while it was open lose the Paintbrush strokes
+     * the area eraser has wiped away whole (item 654), and their Textured strokes are cut down to
+     * the parts that still show (item 661). Nothing of what goes shows, and Undo ends with the
+     * note. The backup made just before still holds them.
+     */
+    private fun dropHidden() {
+        try {
+            val ptPerDp = Pens.ptPerDp(app)
+            for (page in manifest.pages()) {
+                val id = page.optString("id")
+                val bytes = readWorkingPage(id) ?: continue
+                val left = InkErase.withoutHidden(Page.parseFrom(bytes), ptPerDp) ?: continue
+                writeAtomic(File(workDir, NoteFormat.pageEntry(id)), left.toByteArray())
+                // A stroke that holds only parts of itself is drawn wrong by a version that does
+                // not know of parts: the note says which version it needs from now on.
+                if (manifest.minReaderVersion < NoteFormat.PARTS_VERSION &&
+                    left.itemsList.any { it.kindCase == com.atlvscw.slivernotes.proto.Item.KindCase.STROKE && it.stroke.partsCount > 0 }
+                ) manifest.json.put("minReaderVersion", NoteFormat.PARTS_VERSION)
+            }
+        } catch (e: Exception) {
+            Log.w("SliverNotes", "The wiped strokes could not be taken off", e)
+        }
+    }
+
     /** Waits for any saves in progress, then says whether the file needs writing (item 4). */
     suspend fun hasChanges(): Boolean = withContext(NoteIO.dispatcher) { dirty && !readOnly }
 
@@ -1142,6 +1167,7 @@ class NoteSession private constructor(
             }
             // One backup on close (item 105).
             if (backupsOn && changedSinceBackup) makeBackup()
+            dropHidden()
             // A big note is saved in place, writing only what changed. Null: this save writes
             // the whole file again, as below.
             saveInPlace()?.let { return it }

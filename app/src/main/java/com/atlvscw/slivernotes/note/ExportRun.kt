@@ -14,6 +14,7 @@ import android.print.PrintManager
 import android.provider.DocumentsContract
 import android.util.Log
 import androidx.core.content.FileProvider
+import com.atlvscw.slivernotes.proto.Paragraph.ListKind as LK
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -32,7 +33,7 @@ import java.io.FileOutputStream
  * Used by the note's More menu, the page selection bar and the home selection bar.
  */
 object ExportRun {
-    enum class Kind { Pdf, Picture }
+    enum class Kind { Pdf, Picture, Text, Markdown }
 
     /** A file made for an export, and its type. */
     class Made(val file: File, val mime: String)
@@ -69,6 +70,119 @@ object ExportRun {
         Kind.Picture -> NoteExport.pictures(context, session, pageIds, dir) { n, of ->
             progress("${label}Saving page $n of $of")
         }?.map { Made(it.first, it.second) }
+        Kind.Text, Kind.Markdown -> {
+            val md = kind == Kind.Markdown
+            val file = File(dir, NoteExport.freeName(dir, NoteExport.fileName(session.title, if (md) "md" else "txt")))
+            val words = typedText(session, pageIds, md) { n, of -> progress("${label}Reading page $n of $of") }
+            withContext(Dispatchers.IO) { file.writeText(words, Charsets.UTF_8) }
+            listOf(Made(file, if (md) "text/markdown" else "text/plain"))
+        }
+    }
+
+    /**
+     * Text file (item 60, item 613): the typed text of the pages [pageIds] (null: all of them), in
+     * the note's order, and on each page from the top down. Handwriting, pictures and the rest are
+     * left out. Each paragraph is a line; bulleted, numbered and checklist paragraphs keep a plain
+     * mark in front ("•", "1.", "[ ]" or "[x]") and each indent step is four spaces. Typed text
+     * that goes on from the page before joins it as it reads on the page; separate typed boxes
+     * are kept apart by an empty line.
+     *
+     * Markdown file ([markdown], item 60, item 614): the same typed text, with bold and italic
+     * written as Markdown marks, lists as Markdown lists ("-", "1.", "- [ ]", "- [x]") and
+     * paragraphs kept apart by an empty line, as Markdown needs. Font, size and color are left
+     * out. The app has no heading style, so nothing is written as a heading.
+     */
+    suspend fun typedText(
+        session: NoteSession,
+        pageIds: Set<String>?,
+        markdown: Boolean = false,
+        progress: (Int, Int) -> Unit,
+    ): String {
+        val pages = session.pages.filter { pageIds == null || it.id in pageIds }
+        val out = StringBuilder()
+        for ((i, info) in pages.withIndex()) {
+            progress(i + 1, pages.size)
+            val page = InkPages.page(session.inkKey, info.id) ?: session.readPage(info.id) ?: continue
+            val blocks = page.itemsList.filter { it.hasText() }.map { it.text }
+                .sortedWith(compareBy({ it.frame.y }, { it.frame.x }))
+            for (block in blocks) {
+                // Numbers go on while numbered paragraphs follow each other at the same indent.
+                val counts = IntArray(32)
+                for ((p, para) in block.paragraphsList.withIndex()) {
+                    val words = if (markdown) markdownWords(para.runsList) else para.runsList.joinToString("") { it.text }.replace("\r", "")
+                    val joins = p == 0 && block.flows && block.mid && out.isNotEmpty()
+                    // A new typed box starts after an empty line; one that goes on from the page before
+                    // starts on the next line, as its next paragraph. In Markdown, every paragraph
+                    // but a list line that follows another one needs the empty line.
+                    val listLine = para.list != LK.NONE
+                    val afterList = listLine && p > 0 && block.paragraphsList[p - 1].list != LK.NONE
+                    if (!joins && out.isNotEmpty()) {
+                        out.append(
+                            when {
+                                markdown && !afterList -> "\n\n"
+                                p == 0 && !block.flows -> "\n\n"
+                                else -> "\n"
+                            },
+                        )
+                    }
+                    val level = para.indent.coerceIn(0, counts.size - 1)
+                    if (para.list != LK.NUMBER) {
+                        for (k in level until counts.size) counts[k] = 0
+                    } else {
+                        for (k in level + 1 until counts.size) counts[k] = 0
+                    }
+                    if (joins) {
+                        out.append(words)
+                        continue
+                    }
+                    out.append("    ".repeat(level))
+                    when (para.list) {
+                        LK.BULLET -> out.append(if (markdown) "- " else "• ")
+                        LK.NUMBER -> out.append("${++counts[level]}. ")
+                        LK.CHECKBOX -> out.append(
+                            if (markdown) (if (para.checked) "- [x] " else "- [ ] ") else (if (para.checked) "[x] " else "[ ] "),
+                        )
+                        else -> {}
+                    }
+                    out.append(words)
+                }
+            }
+        }
+        if (out.isNotEmpty()) out.append("\n")
+        return out.toString()
+    }
+
+    /**
+     * A paragraph's words for a Markdown file: Markdown's own marks in the words are kept as
+     * words (a "\\" in front), and bold and italic stretches get "**" and "*" around them, with
+     * any spaces at their ends kept outside the marks so Markdown reads them.
+     */
+    private fun markdownWords(runs: List<com.atlvscw.slivernotes.proto.Run>): String {
+        // Runs next to each other with the same bold and italic are one stretch.
+        val stretches = ArrayList<Pair<String, String>>()
+        for (run in runs) {
+            val mark = (if (run.bold) "**" else "") + (if (run.italic) "*" else "")
+            val last = stretches.lastOrNull()
+            if (last != null && last.second == mark) {
+                stretches[stretches.size - 1] = (last.first + run.text) to mark
+            } else {
+                stretches.add(run.text to mark)
+            }
+        }
+        val out = StringBuilder()
+        for ((text, mark) in stretches) {
+            val raw = text.replace("\r", "")
+            val safe = raw.replace(Regex("([\\\\`*_\\[\\]#<>])"), "\\\\$1")
+            val core = safe.trim()
+            if (mark.isEmpty() || core.isEmpty()) {
+                out.append(safe)
+                continue
+            }
+            val lead = safe.substring(0, safe.indexOf(core))
+            val trail = safe.substring(safe.indexOf(core) + core.length)
+            out.append(lead).append(mark).append(core).append(mark.reversed()).append(trail)
+        }
+        return out.toString()
     }
 
     /** Copies [made] into the one file Android's save screen made ([to]). */

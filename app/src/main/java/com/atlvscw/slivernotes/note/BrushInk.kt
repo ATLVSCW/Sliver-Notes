@@ -96,8 +96,64 @@ object BrushInk {
     /** A saved stroke's half widths at its points. */
     fun halvesOf(s: Stroke, xs: FloatArray, ys: FloatArray): FloatArray {
         val out = FloatArray(xs.size)
-        halves(xs, ys, xs.size, s.width, taperLength(s.width, stepOf(s)), 0, out)
+        val len = taperLength(s.width, stepOf(s))
+        if (s.length > 0f && TexturedInk.hasParts(s, xs.size)) {
+            // A stroke that holds only parts of itself (item 661): each point is as wide as it
+            // was in the whole stroke, by how far along that stroke it lies.
+            val along = alongOf(s, xs, ys)
+            for (i in out.indices) out[i] = halfAt(along[i], s.length, len, s.width)
+            return out
+        }
+        halves(xs, ys, xs.size, s.width, len, 0, out)
         return out
+    }
+
+    /**
+     * How far along the whole stroke each of a saved stroke's points lies, added up the way
+     * [halves] adds it. In a stroke that holds only parts of itself, each part goes on from the
+     * place kept with it.
+     */
+    fun alongOf(s: Stroke, xs: FloatArray, ys: FloatArray): FloatArray {
+        val n = xs.size
+        val out = FloatArray(n)
+        if (TexturedInk.hasParts(s, n)) {
+            var from = 0
+            for (p in s.partsList) {
+                var l = if (p.first) 0f else p.walked
+                for (i in from until from + p.points) {
+                    if (i > from) l += hypot(xs[i] - xs[i - 1], ys[i] - ys[i - 1])
+                    out[i] = l
+                }
+                from += p.points
+            }
+            return out
+        }
+        var l = 0f
+        for (i in 0 until n) {
+            if (i > 0) l += hypot(xs[i] - xs[i - 1], ys[i] - ys[i - 1])
+            out[i] = l
+        }
+        return out
+    }
+
+    /** How long a saved stroke is, or was when whole, added up the way [halves] adds it. */
+    fun lengthOf(s: Stroke, xs: FloatArray, ys: FloatArray): Float {
+        if (s.length > 0f && TexturedInk.hasParts(s, xs.size)) return s.length
+        var total = 0f
+        for (i in 1 until xs.size) total += hypot(xs[i] - xs[i - 1], ys[i] - ys[i - 1])
+        return total
+    }
+
+    /** True at each point of a saved stroke that starts a part of it; null for a whole stroke. */
+    fun startsOf(s: Stroke, n: Int): BooleanArray? {
+        if (!TexturedInk.hasParts(s, n)) return null
+        val starts = BooleanArray(n)
+        var at = 0
+        for (p in s.partsList) {
+            starts[at] = true
+            at += p.points
+        }
+        return starts
     }
 
     /**

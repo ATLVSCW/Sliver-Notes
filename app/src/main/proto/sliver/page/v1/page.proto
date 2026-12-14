@@ -56,6 +56,9 @@ message Stroke {
   repeated ErasePath erased = 15; // Pencil and Paintbrush only: where the area eraser went over this stroke (the designer)
   BrushMix mix = 19;             // Paintbrush Smooth only, drawn with Paint mixing on: the colors the brush picked up along the stroke (the designer). Absent when it picked up none
   bool left_hand = 20;           // Calligraphy only: drawn with the L/R switch on L, the nib mirrored for a left hand (item 18.1). Unset is the right hand nib
+  repeated BrushPart parts = 21; // Paintbrush only: the stroke holds only what the area eraser left of it, part after part in its points (the designer). Absent: one whole stroke
+  UnderMap counts = 22;          // Paintbrush Textured only, with parts: how many times the whole stroke passed each spot, over what is left. Absent when no spot was passed twice
+  float length = 23;             // Paintbrush Smooth only, with parts: how long the whole stroke was, in points; its ends taper by it
 }
 
 // What a Smooth Paintbrush stroke drawn with Paint mixing on picked up (item 18.3.4; the designer).
@@ -66,6 +69,26 @@ message BrushMix {
   sint32 start = 1;              // the first row's place along the stroke in 1/100 point (below 0: before the first point)
   repeated uint32 step = 2;      // every later row's place, as a step on from the row before, in 1/100 point
   bytes lanes = 3;               // each row's 16 strips, 3 bytes a strip (red, green, blue), row by row, deflated (zlib)
+}
+
+// One part of a Paintbrush stroke that the area eraser left (the designer: what is erased is
+// gone from the note for good once it closes). The stroke's points hold the parts one after
+// another; no ink joins the last point of one part to the first of the next. A part remembers
+// how the brush stood at its first point, so its stamps fall where the whole stroke laid them.
+message BrushPart {
+  uint32 points = 1;             // how many of the stroke's points are this part's
+  bool first = 2;                // the part starts where the stroke started (its pen-down stamps are laid); the fields below are not used
+  float carry = 3;               // how far to the next stamp, in points
+  float dir_x = 4;               // the eased direction of the stamps
+  float dir_y = 5;
+  float turn = 6;                // the turn value, 0 to 0.3
+  float was_x = 7;               // the direction between the last two stamps
+  float was_y = 8;
+  float at_x = 9;                // where the last stamp was laid, in points
+  float at_y = 10;
+  bool has_at = 11;              // a stamp was laid along the path before this part
+  bool skip = 12;                // the next close pen reading is left out
+  float walked = 13;             // how far along the path of stamps the part starts, in points. Smooth: how far along the whole stroke its first point is (the only field a Smooth part uses besides points and first)
 }
 
 // What a Pencil stroke had under it when it was drawn (the designer): for each spot of a grid

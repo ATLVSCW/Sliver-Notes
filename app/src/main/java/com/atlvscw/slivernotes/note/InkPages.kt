@@ -573,6 +573,198 @@ object InkPages {
         }
     }
 
+    /**
+     * Paint mixing, both brush styles (items 617, 618): the Paintbrush's paint alone in a box of
+     * the page, as [readInk] fills it. The other pens are left out, so the brush never picks up
+     * their colors and simply paints over them. Main thread only.
+     */
+    fun readPaint(note: String, pageId: String, left: Int, top: Int, w: Int, h: Int, out: IntArray, scale: Float) {
+        java.util.Arrays.fill(out, 0, w * h, 0)
+        val all = shapes.get(pageKey(note, pageId)) ?: return
+        // The paint is drawn in big blocks, each kept from stroke to stroke, and the brush's small
+        // squares are copied out of them: a stroke of the Textured brush is slow to draw without
+        // the graphics chip, so it is drawn once into each block it touches and never again.
+        if (all !== paintOf || scale != paintScale) paintSync(all, scale)
+        var y = top
+        while (y < top + h) {
+            val by = Math.floorDiv(y, PAINT_BLOCK)
+            val yEnd = min(top + h, (by + 1) * PAINT_BLOCK)
+            var x = left
+            while (x < left + w) {
+                val bx = Math.floorDiv(x, PAINT_BLOCK)
+                val xEnd = min(left + w, (bx + 1) * PAINT_BLOCK)
+                val key = (bx.toLong() shl 32) or (by.toLong() and 0xFFFFFFFFL)
+                val block = if (paintBlocks.containsKey(key)) paintBlocks[key] else {
+                    paintBlock(paintInk, bx * PAINT_BLOCK, by * PAINT_BLOCK, scale).also { paintBlocks[key] = it }
+                }
+                if (block != null) {
+                    try {
+                        block.getPixels(
+                            out, (y - top) * w + (x - left), w,
+                            x - bx * PAINT_BLOCK, y - by * PAINT_BLOCK, xEnd - x, yEnd - y,
+                        )
+                    } catch (e: Throwable) {
+                        // No picture of the paint in the block: nothing is picked up there.
+                    }
+                }
+                x = xEnd
+            }
+            y = yEnd
+        }
+    }
+
+    /**
+     * [readPaint]'s blocks are brought up to the page's ink [all] (item 647). When the Paintbrush's
+     * strokes are the ones the blocks were drawn from with new ones after them, only the new
+     * strokes are painted, onto the blocks they touch, on top of the paint already there ([paintAdd]):
+     * the same paint as painting every stroke again in its order. Anything else (an erase, Undo, another
+     * page, another size) starts the blocks over.
+     */
+    private fun paintSync(all: List<InkShape>, scale: Float) {
+        val ink = all.filter { it.brush }
+        val old = paintInk
+        var same = scale == paintScale && ink.size >= old.size && paintBlocks.size <= PAINT_MOST
+        if (same) {
+            for (i in old.indices) if (ink[i] !== old[i]) {
+                same = false
+                break
+            }
+        }
+        if (!same) {
+            paintClear()
+        } else if (ink.size > old.size) {
+            val added = ink.subList(old.size, ink.size)
+            try {
+                paintAdd(added, scale)
+            } catch (e: Throwable) {
+                // A block may be half drawn: all of them are drawn again when next read.
+                paintClear()
+            }
+        }
+        paintOf = all
+        paintInk = ink
+        paintScale = scale
+    }
+
+    /**
+     * The new strokes [added] go onto the blocks they touch, on top of the paint already there.
+     * The chip paints them once, in the box they cover among those blocks, and each block takes
+     * its part of that picture; without the chip each block has them drawn the old way.
+     */
+    private fun paintAdd(added: List<InkShape>, scale: Float) {
+        var l = Float.MAX_VALUE
+        var t = Float.MAX_VALUE
+        var r = -Float.MAX_VALUE
+        var b = -Float.MAX_VALUE
+        for (s in added) {
+            l = min(l, s.left)
+            t = min(t, s.top)
+            r = max(r, s.right)
+            b = max(b, s.bottom)
+        }
+        // The blocks the new strokes reach, and the box of those blocks' pixels.
+        val touched = ArrayList<MutableMap.MutableEntry<Long, Bitmap?>>()
+        var bl = Int.MAX_VALUE
+        var bt = Int.MAX_VALUE
+        var br = Int.MIN_VALUE
+        var bb = Int.MIN_VALUE
+        for (entry in paintBlocks.entries) {
+            val left = (entry.key shr 32).toInt() * PAINT_BLOCK
+            val top = entry.key.toInt() * PAINT_BLOCK
+            if (paintIn(added, left, top, scale).isEmpty()) continue
+            touched.add(entry)
+            bl = min(bl, left)
+            bt = min(bt, top)
+            br = max(br, left + PAINT_BLOCK)
+            bb = max(bb, top + PAINT_BLOCK)
+        }
+        if (touched.isEmpty()) return
+        bl = max(bl, floor(l * scale).toInt() - 2)
+        bt = max(bt, floor(t * scale).toInt() - 2)
+        br = min(br, ceil(r * scale).toInt() + 2)
+        bb = min(bb, ceil(b * scale).toInt() + 2)
+        val layer = if (br > bl && bb > bt) paintChip(bl, bt, br - bl, bb - bt, added, scale) else null
+        for (entry in touched) {
+            val left = (entry.key shr 32).toInt() * PAINT_BLOCK
+            val top = entry.key.toInt() * PAINT_BLOCK
+            val block = entry.value
+                ?: Bitmap.createBitmap(PAINT_BLOCK, PAINT_BLOCK, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(block)
+            canvas.translate(-left.toFloat(), -top.toFloat())
+            if (layer != null) {
+                // The chip's picture may be larger than the box: only the box's part is laid down.
+                canvas.drawBitmap(layer, Rect(0, 0, br - bl, bb - bt), Rect(bl, bt, br, bb), null)
+            } else {
+                InkShapes.draw(canvas, paintIn(added, left, top, scale), scale, paintFill)
+            }
+            entry.setValue(block)
+        }
+        layer?.recycle()
+    }
+
+    /**
+     * [ink] painted by the chip in the box of page pixels at ([left], [top]), [w] by [h], as the
+     * chip paints the page's own picture; null when it could not. The picture may be larger than
+     * the box.
+     */
+    private fun paintChip(left: Int, top: Int, w: Int, h: Int, ink: List<InkShape>, scale: Float): Bitmap? =
+        ChipPaint.paint(w, h) { chip ->
+            chip.translate(-left.toFloat(), -top.toFloat())
+            InkShapes.draw(chip, ink, scale, paintFill)
+        }
+
+    /** [readPaint]'s blocks are let go. Main thread only. */
+    private fun paintClear() {
+        for (block in paintBlocks.values) block?.recycle()
+        paintBlocks.clear()
+    }
+
+    /** The strokes of [ink] that reach into the block at ([left], [top]). */
+    private fun paintIn(ink: List<InkShape>, left: Int, top: Int, scale: Float): List<InkShape> {
+        val x0 = left / scale
+        val y0 = top / scale
+        val x1 = (left + PAINT_BLOCK) / scale
+        val y1 = (top + PAINT_BLOCK) / scale
+        return ink.filter { it.right >= x0 && it.left <= x1 && it.bottom >= y0 && it.top <= y1 }
+    }
+
+    /** One block of [readPaint]: the Paintbrush's paint alone, [ink]; null when there is none in it. */
+    private fun paintBlock(ink: List<InkShape>, left: Int, top: Int, scale: Float): Bitmap? {
+        val paint = paintIn(ink, left, top, scale)
+        if (paint.isEmpty()) return null
+        return try {
+            val block = Bitmap.createBitmap(PAINT_BLOCK, PAINT_BLOCK, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(block)
+            canvas.translate(-left.toFloat(), -top.toFloat())
+            // The chip paints the block when it can; the old way otherwise.
+            val layer = paintChip(left, top, PAINT_BLOCK, PAINT_BLOCK, paint, scale)
+            if (layer != null) {
+                canvas.drawBitmap(layer, Rect(0, 0, PAINT_BLOCK, PAINT_BLOCK), Rect(left, top, left + PAINT_BLOCK, top + PAINT_BLOCK), null)
+                layer.recycle()
+            } else {
+                InkShapes.draw(canvas, paint, scale, paintFill)
+            }
+            block
+        } catch (e: Throwable) {
+            // No picture of the paint in the block: nothing is picked up there.
+            null
+        }
+    }
+
+    /**
+     * [readPaint]'s blocks, for the Paintbrush's strokes [paintInk] of the page ink [paintOf] at
+     * [paintScale]; started over past [PAINT_MOST] of them. Main thread only.
+     */
+    private const val PAINT_BLOCK = 256
+    private const val PAINT_MOST = 96
+    private val paintBlocks = HashMap<Long, Bitmap?>()
+    private var paintOf: List<InkShape>? = null
+    private var paintInk: List<InkShape> = emptyList()
+    private var paintScale = 0f
+
+    /** [readPaint]'s paint for drawing a block. Main thread only. */
+    private val paintFill = InkShapes.fillPaint()
+
     /** [readInk]'s small picture to draw a box on without Pencil, and its paint. Main thread only. */
     private var mixSide: Bitmap? = null
     private val mixFill = InkShapes.fillPaint()
@@ -714,7 +906,8 @@ object InkPages {
                 // The Smooth Paintbrush is handed over as the Pencil is (the designer, Build 135:
                 // a see-through stroke flashed darker when the pen lifted): its picture changes
                 // only at the hand-over, the same moment the live layer is switched off.
-                pencil = shape?.pencil != null || (shape != null && InkShapes.isSmoothBrush(item.stroke))
+                pencil = shape?.pencil != null ||
+                    (shape != null && (InkShapes.isSmoothBrush(item.stroke) || TexturedInk.isTextured(item.stroke)))
                 if (shape != null && shape.pencil != null) {
                     // The Pencil's texture is worked out now, while the live layer still shows
                     // the stroke; if another stroke is being written, it then waits (see [holding]).
@@ -846,7 +1039,22 @@ object InkPages {
                 }
                 // Undo pieces: the box as it is before the stroke.
                 val was = if (take != null) copyOf(side) else null
-                paintInk(side, box[0], box[1], listOf(shape), scale)
+                if (shape.brush && shape.mix == null && shape.textured == null) {
+                    // The Smooth Paintbrush with no picked up color, at the pen lift (item 625):
+                    // one stroke is one outline filled once, so it is laid straight onto the
+                    // copy, as the Fountain's is. Handing a single stroke to the chip and
+                    // bringing its picture back took far longer than the fill itself.
+                    val straight = Canvas(side)
+                    straight.translate(-box[0].toFloat(), -box[1].toFloat())
+                    InkShapes.draw(straight, listOf(shape), scale, fill)
+                } else if (shape.brush && shape.mix != null && shape.textured == null && shape.cut == null) {
+                    // The same with picked up colors (item 628): laid straight onto the copy.
+                    val straight = Canvas(side)
+                    straight.translate(-box[0].toFloat(), -box[1].toFloat())
+                    InkShapes.drawMixedStraight(straight, shape, scale)
+                } else {
+                    paintInk(side, box[0], box[1], listOf(shape), scale)
+                }
                 if (was != null && take != null) {
                     take.base = compact(was, side, 0, 0, box[0], box[1])
                     take.widthPx = widthPx
@@ -2030,7 +2238,8 @@ object InkPages {
         val layer = ChipPaint.paint(br - bl, bb - bt) { chip ->
             chip.translate(-bl.toFloat(), -bt.toFloat())
             try {
-                InkShapes.draw(chip, run, scale, fill)
+                // On its page, a finished Smooth Paintbrush stroke is laid from its kept picture (item 651).
+                InkShapes.draw(chip, run, scale, fill, keep = true)
             } finally {
             }
         } ?: return false

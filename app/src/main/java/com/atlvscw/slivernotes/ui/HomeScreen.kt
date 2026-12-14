@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -107,6 +108,15 @@ fun HomeScreen(
     // A phone (the designer): the +, open file and 3-dot buttons sit at the right edge there,
     // where on a wide screen they sit in from it. The + menu moves with its button.
     val phone = LocalConfiguration.current.smallestScreenWidthDp < 600
+    // The tiles start this far in from their usual left edge (the designer, item 619): the
+    // room left over at the right of a full row is split between both sides, so a full row sits
+    // in the middle. A row with only a few tiles still starts at that same place.
+    val screenDp = LocalConfiguration.current.screenWidthDp
+    val tileShift = remember(screenDp) {
+        val room = screenDp - 48
+        val columns = kotlin.math.max(1, (room + 16) / 128)
+        (kotlin.math.max(0, room - (columns * 128 - 16)) / 2).dp
+    }
     // The Fonts box's font: new and renamed names get it (the designer).
     val nameFontId = LocalNameFontId.current
     val scope = rememberCoroutineScope()
@@ -500,7 +510,12 @@ fun HomeScreen(
     fun exportNotes(kind: ExportRun.Kind, notes: List<com.atlvscw.slivernotes.storage.NoteItem>, to: Uri?, folder: Uri?) {
         if (notes.isEmpty() || exportJob != null) return
         val parent = currentId
-        val what = if (kind == ExportRun.Kind.Pdf) "PDF" else "pictures"
+        val what = when (kind) {
+            ExportRun.Kind.Pdf -> "PDF"
+            ExportRun.Kind.Text -> "text file"
+            ExportRun.Kind.Markdown -> "Markdown file"
+            else -> "pictures"
+        }
         val job = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             var done = false
             try {
@@ -545,7 +560,7 @@ fun HomeScreen(
                 endSelect()
             }
         }
-        exportTitle = if (kind == ExportRun.Kind.Pdf) "Saving PDF" else "Saving pictures"
+        exportTitle = "Saving $what"
         exportProgress = "Getting ready"
         exportJob = job
         job.start()
@@ -559,6 +574,8 @@ fun HomeScreen(
     val savePdfTo = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { saveDone(it) }
     val savePngTo = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { saveDone(it) }
     val saveJpegTo = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/jpeg")) { saveDone(it) }
+    val saveTextTo = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { saveDone(it) }
+    val saveMarkdownTo = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/markdown")) { saveDone(it) }
     // Several files (two or more notes, or a note's pages as pictures): Android's folder screen.
     val saveIntoFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { picked ->
         val waiting = saveWaiting ?: return@rememberLauncherForActivityResult
@@ -583,6 +600,14 @@ fun HomeScreen(
         }
         if (kind == ExportRun.Kind.Pdf) {
             savePdfTo.launch(NoteExport.fileName(one.title, "pdf"))
+            return
+        }
+        if (kind == ExportRun.Kind.Text) {
+            saveTextTo.launch(NoteExport.fileName(one.title, "txt"))
+            return
+        }
+        if (kind == ExportRun.Kind.Markdown) {
+            saveMarkdownTo.launch(NoteExport.fileName(one.title, "md"))
             return
         }
         // Pictures of one note: a note of one page gets its own save screen (PNG for handwriting
@@ -692,7 +717,19 @@ fun HomeScreen(
             // in select mode its room stays and the buttons go.
             Box(modifier = Modifier.fillMaxWidth()) {
                 if (path.isNotEmpty()) {
-                    Breadcrumbs(path, c, onJump = { level -> goTo(path.take(level)) })
+                    // Level with the +, open file and 3-dot buttons, its home icon lined up with
+                    // the tiles' left edge (the designer, item 620); it stops before the buttons.
+                    // Drawn 12 dp lower so the words sit down on the line under the buttons, with
+                    // the + circle's bottom (the designer, item 623); nothing under it moves.
+                    Box(
+                        modifier = Modifier
+                            .offset(y = 12.dp)
+                            .padding(top = 25.dp, start = 17.dp + tileShift, end = 4.dp + tileShift + 160.dp)
+                            .height(48.dp),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        Breadcrumbs(path, c, inRow = true, onJump = { level -> goTo(path.take(level)) })
+                    }
                 }
                 if (selecting) {
                     Spacer(Modifier.padding(top = 25.dp).height(48.dp))
@@ -703,7 +740,10 @@ fun HomeScreen(
                         // Open file (item 55): PDFs for now; pictures and text files come later.
                         onOpenFile = { if (!busy && pdfJob == null) pickPdfs.launch(arrayOf("application/pdf", "image/*")) },
                         onMore = { moreOpen = true },
-                        modifier = Modifier.align(Alignment.TopEnd).padding(top = 25.dp, end = if (phone) 12.dp else 87.dp),
+                        // The three dots' right side lined up with the right edge of a full row of
+                        // tiles (the designer, item 619): the dots sit in the middle of their 48 dp
+                        // button and are about 9 dp wide, so the button reaches about 20 dp past it.
+                        modifier = Modifier.align(Alignment.TopEnd).padding(top = 25.dp, end = if (phone) 12.dp else 4.dp + tileShift),
                     )
                 }
             }
@@ -733,6 +773,7 @@ fun HomeScreen(
                         Grid(
                             shown,
                             c,
+                            modifier = Modifier.padding(start = tileShift),
                             pickedFolders = pickedFolders,
                             pickedNotes = pickedNotes,
                             onFolder = { f ->
@@ -880,6 +921,8 @@ fun HomeScreen(
                 c = c,
                 onPdf = { startExport(ExportRun.Kind.Pdf, box == HomeBox.Share) },
                 onPicture = { startExport(ExportRun.Kind.Picture, box == HomeBox.Share) },
+                onText = { startExport(ExportRun.Kind.Text, box == HomeBox.Share) },
+                onMarkdown = { startExport(ExportRun.Kind.Markdown, false) },
                 onClose = { box = HomeBox.None },
             )
             HomeBox.Cover -> {
@@ -941,16 +984,23 @@ fun HomeScreen(
 /**
  * The Save as and Share boxes on the home and folder screens (items 60, 64; sheet 05): the gray
  * box look (C.7), the title, then PDF file, Picture, Text file and, for Save as, Markdown file,
- * then Cancel. Text file and Markdown file save typed text only, so they stay dimmed until
- * typing is built.
+ * then Cancel. Text file and Markdown file save the typed text only.
  */
 @Composable
-private fun HomeFormatBox(share: Boolean, c: HomeColors, onPdf: () -> Unit, onPicture: () -> Unit, onClose: () -> Unit) {
+private fun HomeFormatBox(
+    share: Boolean,
+    c: HomeColors,
+    onPdf: () -> Unit,
+    onPicture: () -> Unit,
+    onText: () -> Unit,
+    onMarkdown: () -> Unit,
+    onClose: () -> Unit,
+) {
     GrayBox(if (share) "Share" else "Save as", c, onDismiss = onClose, width = 380.dp) {
         FormatRow(SliverIcons.SaveAs, "PDF file", c, onPdf)
         FormatRow(SliverIcons.Cover, "Picture", c, onPicture)
-        FormatRow(SliverIcons.Rename, "Text file", c, null)
-        if (!share) FormatRow(SliverIcons.Rename, "Markdown file", c, null)
+        FormatRow(SliverIcons.Rename, "Text file", c, onText)
+        if (!share) FormatRow(SliverIcons.Rename, "Markdown file", c, onMarkdown)
         Pill("Cancel", c, Modifier.fillMaxWidth().padding(top = 16.dp), onClick = onClose)
     }
 }
@@ -996,7 +1046,8 @@ private fun Header(
     onCancel: () -> Unit,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 12.dp),
+        // Drawn 40 dp lower than its place (the designer, item 621); nothing under it moves.
+        modifier = Modifier.fillMaxWidth().height(64.dp).offset(y = TITLE_DROP).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -1068,9 +1119,9 @@ private fun HeaderButtons(
 /** Home icon, then each folder level; tap any level to jump to it (sheet 04, pin 4). */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Breadcrumbs(path: List<Crumb>, c: HomeColors, onJump: (Int) -> Unit) {
+private fun Breadcrumbs(path: List<Crumb>, c: HomeColors, inRow: Boolean = false, onJump: (Int) -> Unit) {
     FlowRow(
-        modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 8.dp),
+        modifier = if (inRow) Modifier else Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 8.dp),
         verticalArrangement = Arrangement.Center,
     ) {
         Box(
@@ -1109,8 +1160,10 @@ private fun Grid(
     onNote: (com.atlvscw.slivernotes.storage.NoteItem) -> Unit,
     onLongFolder: (com.atlvscw.slivernotes.storage.FolderItem) -> Unit,
     onLongNote: (com.atlvscw.slivernotes.storage.NoteItem) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     FlowRow(
+        modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -1279,3 +1332,9 @@ private fun MoveToBox(tree: Uri, skip: Set<String>, c: HomeColors, onCancel: () 
         Pill("Cancel", c, Modifier.fillMaxWidth(), onClick = onCancel)
     }
 }
+
+/**
+ * How much lower the title row of the home and folder screens, and of the side drawer, sits
+ * than it used to (the designer, item 621).
+ */
+internal val TITLE_DROP = 40.dp

@@ -199,7 +199,8 @@ fun Drawer(c: HomeColors, state: DrawerState, actions: DrawerActions, onClose: (
                 .safeDrawingPadding(),
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 12.dp),
+                // As low as the home screen's title (item 621).
+                modifier = Modifier.fillMaxWidth().padding(top = TITLE_DROP).height(64.dp).padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton48(SliverIcons.Menu, "Close menu", c.ink, onClick = onClose)
@@ -447,7 +448,8 @@ private fun Heading(text: String, c: HomeColors) {
         color = c.title,
         fontSize = 16.sp,
         fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.padding(top = 14.dp, start = 4.dp),
+        // 6 dp above each heading (was 14), making up the room the lower title takes (item 621).
+        modifier = Modifier.padding(top = 6.dp, start = 4.dp),
     )
 }
 

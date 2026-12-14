@@ -43,7 +43,8 @@ object Pens {
         Spec(FOUNTAIN, 0.48f, 16.65f, 30),
         Spec(BALLPOINT, 0.41f, 13.30f, 30),
         Spec("pencil", 0.48f, 6.57f, 50),
-        Spec("calligraphy", 4.29f, 17.43f, 30),
+        // Calligraphy's size 1 is as wide as the Fountain pen's size 5 (the designer, item 612).
+        Spec("calligraphy", 1.13f, 17.43f, 30),
         Spec("brush", 6.57f, 22.00f, 30),
         Spec("highlighter", 2.54f, 26.97f, 50),
         Spec("marker", 2.54f, 26.97f, 50),
