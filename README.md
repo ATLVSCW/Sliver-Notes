@@ -93,6 +93,12 @@ A Highlighter and a Marker.
 44. **App lock:** a PIN and your fingerprint keep your notes private; the recent apps preview stays blank.
 45. **Pointer apps:** taps and pinches sent by an on-screen pointer app work as a finger does: they zoom the page and move pictures and sticky notes.
 
+## Working, and still being improved
+
+1. The eraser.
+2. The Smooth and Textured brushes.
+3. Typing.
+
 ## What may come next
 
 ### Possible additions
