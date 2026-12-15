@@ -37,7 +37,7 @@ A Highlighter and a Marker.
 
 1. **Straighten lines:** turns what you draw into straight lines.
 2. **Keyboard:** type text right on the page.
-3. **Pen:** five pens with pressure, taper, opacity and line styles; Tilt for the Pencil, Paint mixing for the Paintbrush, an L/R switch that turns the Calligraphy nib for a left or right hand.
+3. **Pen:** five pens with pressure, taper, opacity and line styles; Tilt for the Pencil, two brush styles (Smooth and Textured) and Paint mixing for the Paintbrush, an L/R switch that turns the Calligraphy nib for a left or right hand.
 4. **Highlighter:** a highlighter and a marker that stay behind your writing. Save your favorite highlighters with the star. With Adjust thickness to text on, a stroke started on typed words is as thick as their letters. With Tint entire page on, a tap colors the whole page with your highlighter color, under any pictures not baked in; a tap with the same color takes it off.
 5. **Eraser:** erase ink with the eraser or the pen's side button.
 6. **Lasso:** circle handwriting to move or change it.
@@ -49,7 +49,7 @@ A Highlighter and a Marker.
 12. **Finger drawing:** lets your finger write too.
 13. **Calculator:** basic and scientific, right over the page.
 14. **Bookmark:** marks the page you are on.
-15. **Stickers:** keep your own sticker pictures and drag them onto the page. Star your favorites. Any picture on the page can be saved as a sticker.
+15. **Stickers:** keep your own sticker pictures and drag them onto the page. Star your favorites. Any picture on the page can be saved as a sticker. Handwriting can too: lasso it and pick Save as sticker.
 16. **Customize toolbar:** move or hide any button.
 
 ### In a note
@@ -79,7 +79,7 @@ A Highlighter and a Marker.
 33. **Duplicate and Move:** copy a note or folder, or move it into another folder.
 34. **Trash:** nothing is gone for good until you empty it. Restore puts it back where it was.
 35. **Backups:** up to 30 earlier versions of each note, kept inside the note.
-36. **Save as, Share and Print:** PDF and pictures.
+36. **Save as, Share and Print:** PDF and pictures, and your typed text as a text file or, with Save as, a Markdown file.
 37. **Export and bake quality:** a High quality switch saves and prints PDFs, pictures and bakes at 600 dots per inch instead of 300. Original pictures puts each picture into PDFs and bakes at its full sharpness, cut to its crop.
 38. **Import and Open file:** PDFs, even whole books, become pages you can write on, as one note or separate notes.
 39. **Add note to Home screen:** a note's first page as a widget on your Home screen; tap it to open the note.
@@ -95,17 +95,11 @@ A Highlighter and a Marker.
 
 ## What may come next
 
-### Planned
-
-1. A Textured brush, a second Paintbrush style.
-2. Share as a Text file and a Markdown file.
-
 ### Possible additions
 
-3. Cut out: remove a picture's background right on the tablet, with no internet, to make stickers.
-4. Save lassoed handwriting as a sticker.
-5. GIFs and animated stickers.
-6. Justify for typed text.
+1. Cut out: remove a picture's background right on the tablet, with no internet, to make stickers.
+2. GIFs and animated stickers.
+3. Justify for typed text.
 
 ## Before you install
 
