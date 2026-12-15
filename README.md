@@ -101,11 +101,7 @@ A Highlighter and a Marker.
 
 ## What may come next
 
-### Possible additions
-
-1. Cut out: remove a picture's background right on the tablet, with no internet, to make stickers.
-2. GIFs and animated stickers.
-3. Justify for typed text.
+1. Justify for typed text.
 
 ## Before you install
 
