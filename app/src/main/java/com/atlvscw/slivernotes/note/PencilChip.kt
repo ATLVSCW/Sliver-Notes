@@ -43,6 +43,9 @@ import kotlin.math.roundToInt
  * layer's own thread. Each thread has its own sums and paints.
  */
 object PencilChip {
+    /** The line under the pen lays its tilt marks with no mixing rule ([tiltMarksPlain]). False: as before. */
+    private const val LIVE_MARKS_PLAIN = true
+
     /** The most pixels of strokes' own pictures handed to the chip at once. */
     private const val MAX_PIXELS = 16L * 1024 * 1024
 
@@ -83,6 +86,13 @@ object PencilChip {
             blendMode = BlendMode.LIGHTEN
         }
 
+        /** The tilt marks laid one over the other, with no mixing rule ([tiltMarksPlain]). */
+        val markPlain = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+
         /** Lays the line's own picture on the marks so only the marks under the line are left. */
         val lineOnly = Paint().apply { blendMode = BlendMode.DST_IN }
         val wipe = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -107,6 +117,7 @@ object PencilChip {
     private val blackDot get() = kit.blackDot
     private val mark get() = kit.mark
     private val markDot get() = kit.markDot
+    private val markPlain get() = kit.markPlain
     private val lineOnly get() = kit.lineOnly
     private val wipe get() = kit.wipe
     private val wipeDot get() = kit.wipeDot
@@ -191,7 +202,7 @@ object PencilChip {
             ready.x = l
             ready.y = t
             // The node is let go by the layer's own list of steps once that is drawn.
-            canvas.drawRenderNode(strokeNode(shader, ready, s.color or (0xFF shl 24)))
+            canvas.drawRenderNode(strokeNode(shader, ready, s.color or (0xFF shl 24), plain = LIVE_MARKS_PLAIN))
             true
         } catch (e: Exception) {
             broken = true
@@ -412,7 +423,7 @@ object PencilChip {
      * picture, how much of a pixel the line covers is its alpha; red is how far tilted, green
      * how close to the middle of the width, blue how light the touch, each times the alpha.
      */
-    private fun strokeNode(shader: RuntimeShader, s: Ready, color: Int): RenderNode {
+    private fun strokeNode(shader: RuntimeShader, s: Ready, color: Int, plain: Boolean = false): RenderNode {
         val p = s.p
         val stroke = s.stroke
         val w = s.w
@@ -515,7 +526,7 @@ object PencilChip {
                 rc.drawColor(Color.BLACK)
                 val marks = rc.save()
                 rc.translate(-s.l.toFloat(), -s.t.toFloat())
-                if (p.ta != null) tiltMarks(rc, p)
+                if (p.ta != null) { if (plain) tiltMarksPlain(rc, p) else tiltMarks(rc, p) }
                 if (p.fine != null) fineMarks(rc, p)
                 rc.restoreToCount(marks)
                 // The line itself, on a picture of its own that is then laid on the marks, so the
@@ -688,6 +699,52 @@ object PencilChip {
                     // The tilt to the nearest 2 in 255, so neighbours share a path more often.
                     else if (pass == 0) Color.rgb(min(255, (127.5f * tt).roundToInt() * 2), 0, 0)
                     else green
+                }
+            }
+        }
+        rc.restoreToCount(count)
+    }
+
+    /**
+     * [tiltMarks] for the line under the pen (item 691; the designer: the line was pinched in
+     * places while the pen was down, and right once it was laid down). The same five layers,
+     * widest first, each one painted over the one before in red and green together, with no
+     * mixing rule for the chip to work out: a narrower layer lies wholly inside the wider one,
+     * so what is left showing is the same. Finished strokes are not drawn this way.
+     */
+    private fun tiltMarksPlain(rc: Canvas, p: PencilInk.Prep) {
+        val ta = p.ta ?: return
+        val dpr = p.scale * p.ptPerDp
+        val xp = p.xp
+        val yp = p.yp
+        val count = rc.save()
+        if (xp != null && yp != null) {
+            rc.scale(p.scale, p.scale)
+            val path = evenPath(p, xp, yp)
+            val red = (255f * ta[0]).roundToInt()
+            for (pass in 0 until 5) {
+                markPlain.color = Color.rgb(red, PencilInk.THIN_GREEN[pass], 0)
+                markPlain.strokeWidth = (p.wf[0] * PencilInk.THIN_FRAC[pass] + (if (pass == 0) 2f else 0f)) * p.ptPerDp
+                rc.drawPath(path, markPlain)
+            }
+        } else if (p.runs) {
+            rc.scale(dpr, dpr)
+            val path = pointPath(p)
+            val red = (255f * ta[0]).roundToInt()
+            for (pass in 0 until 5) {
+                markPlain.color = Color.rgb(red, PencilInk.THIN_GREEN[pass], 0)
+                markPlain.strokeWidth = p.wf[0] * PencilInk.THIN_FRAC[pass] + (if (pass == 0) 2f else 0f)
+                rc.drawPath(path, markPlain)
+            }
+        } else {
+            rc.scale(dpr, dpr)
+            for (pass in 0 until 5) {
+                val frac = PencilInk.THIN_FRAC[pass]
+                val more = if (pass == 0) 2f else 0f
+                val green = PencilInk.THIN_GREEN[pass]
+                joined(rc, p, markPlain, { i -> max(p.wf[i - 1], p.wf[i]) * frac + more }) { i ->
+                    val tt = (ta[i - 1] + ta[i]) / 2f
+                    if (tt <= 0f) 0 else Color.rgb(min(255, (127.5f * tt).roundToInt() * 2), green, 0)
                 }
             }
         }

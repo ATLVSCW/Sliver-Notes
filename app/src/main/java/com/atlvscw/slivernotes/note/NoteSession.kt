@@ -1123,13 +1123,20 @@ class NoteSession private constructor(
             for (page in manifest.pages()) {
                 val id = page.optString("id")
                 val bytes = readWorkingPage(id) ?: continue
-                val left = InkErase.withoutHidden(Page.parseFrom(bytes), ptPerDp) ?: continue
+                val cut = InkErase.withoutHidden(Page.parseFrom(bytes), ptPerDp)
+                val left = cut ?: continue
                 writeAtomic(File(workDir, NoteFormat.pageEntry(id)), left.toByteArray())
                 // A stroke that holds only parts of itself is drawn wrong by a version that does
                 // not know of parts: the note says which version it needs from now on.
                 if (manifest.minReaderVersion < NoteFormat.PARTS_VERSION &&
                     left.itemsList.any { it.kindCase == com.atlvscw.slivernotes.proto.Item.KindCase.STROKE && it.stroke.partsCount > 0 }
                 ) manifest.json.put("minReaderVersion", NoteFormat.PARTS_VERSION)
+                // The same for a stroke whose parts hold their own rows of picked up colors.
+                if (manifest.minReaderVersion < NoteFormat.MIXED_PARTS_VERSION &&
+                    left.itemsList.any { item ->
+                        item.kindCase == com.atlvscw.slivernotes.proto.Item.KindCase.STROKE && item.stroke.partsList.any { it.rows > 0 }
+                    }
+                ) manifest.json.put("minReaderVersion", NoteFormat.MIXED_PARTS_VERSION)
             }
         } catch (e: Exception) {
             Log.w("SliverNotes", "The wiped strokes could not be taken off", e)

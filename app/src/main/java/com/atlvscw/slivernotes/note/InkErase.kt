@@ -1048,12 +1048,12 @@ object InkErase {
      * whole stroke it starts, and the stroke keeps how long it was, so every point is as wide
      * as before (the taper). A stretch is thrown away only when all its ink lies wholly under
      * the passes. Before it is handed back, the new stroke's widths are compared with the old
-     * ones at every point kept: if one differs, null. A stroke that picked up colors is left
-     * whole.
+     * ones at every point kept: if one differs, null. A stroke that picked up colors has a way
+     * of its own ([trimmedMixed]).
      */
     private fun trimmedSmooth(s: Stroke, ptPerDp: Float): Stroke? {
         if (s.width <= 0f || s.erasedCount == 0) return null
-        if (s.paintMixing && s.hasMix()) return null
+        if (s.paintMixing && s.hasMix()) return trimmedMixed(s, ptPerDp)
         if (s.pressureCount > 0 || s.tiltCount > 0 || s.leanCount > 0) return null
         val n = min(s.dxCount, s.dyCount)
         if (n < 2) return null
@@ -1158,6 +1158,307 @@ object InkErase {
             val i = from[k]
             if (nx[k].toRawBits() != xs[i].toRawBits() || ny[k].toRawBits() != ys[i].toRawBits()) return null
             if (now[k].toRawBits() != halves[i].toRawBits()) return null
+        }
+        return next
+    }
+
+    /**
+     * A Smooth Paintbrush stroke that picked up colors, cut down to the parts of it that still
+     * show (item 678), or null when there is nothing worth throwing away or it cannot be done
+     * safely. It is cut as [trimmedSmooth] cuts, and its colors go with it exactly:
+     *
+     * 1. The colors are a picture of bands from row to row, later bands over earlier ones, and
+     *    a band reaches a little past its own ink. So every band that touches ink that still
+     *    shows is kept, wherever along the stroke it lies, and the ink under such a band is kept
+     *    with it (it lies under the passes and stays unseen).
+     * 2. Each part keeps its rows, one more in front for the turn, and the points just before
+     *    and after it that those rows are placed from.
+     * 3. Before it is handed back the new stroke's picture is laid and compared with the old
+     *    one's, band for band, every corner and color: if anything differs, null.
+     */
+    private fun trimmedMixed(s: Stroke, ptPerDp: Float): Stroke? {
+        if (s.width <= 0f || s.erasedCount == 0) return null
+        if (s.pressureCount > 0 || s.tiltCount > 0 || s.leanCount > 0) return null
+        val n = min(s.dxCount, s.dyCount)
+        if (n < 2) return null
+        val ix = IntArray(n)
+        val iy = IntArray(n)
+        var x = 0
+        var y = 0
+        for (i in 0 until n) {
+            x += s.getDx(i)
+            y += s.getDy(i)
+            ix[i] = x
+            iy[i] = y
+        }
+        val xs = FloatArray(n) { ix[it] / 100f }
+        val ys = FloatArray(n) { iy[it] / 100f }
+        val starts = BrushInk.startsOf(s, n) ?: BooleanArray(n).also { it[0] = true }
+        val along = BrushInk.alongOf(s, xs, ys)
+        val length = BrushInk.lengthOf(s, xs, ys)
+        val halves = BrushInk.halvesOf(s, xs, ys)
+        if (length <= 0f) return null
+        // The old picture, and how many corners it holds after each row.
+        val record = s.mix
+        val rows = record.stepCount + 1
+        val lanes = BrushMix.lanesOf(record) ?: return null
+        val marks = IntArray(rows)
+        val old = BrushMix.meshOf(s, xs, ys, halves, 1f, ptPerDp, marks) ?: return null
+        val views = BrushMix.partsOf(s, xs, ys, halves) ?: return null
+        // How far along the stroke a row looks for round ink wider than its own.
+        val scan = BrushMix.END_SCAN * s.width / 2f + BrushMix.MARGIN_DP * ptPerDp + 1f
+        // The ink, as in [trimmedSmooth].
+        val ink = FloatArray(n * 5)
+        for (i in 0 until n) {
+            val a = if (starts[i]) i else i - 1
+            ink[i * 5] = xs[a]
+            ink[i * 5 + 1] = ys[a]
+            ink[i * 5 + 2] = xs[i]
+            ink[i * 5 + 3] = ys[i]
+            ink[i * 5 + 4] = if (starts[i]) 0f else max(halves[a], halves[i])
+        }
+        val margin = HIDDEN_MARGIN_DP * ptPerDp
+        val passes = brushPasses(s)
+        var x0 = Float.MAX_VALUE
+        var y0 = Float.MAX_VALUE
+        var x1 = -Float.MAX_VALUE
+        var y1 = -Float.MAX_VALUE
+        for (i in 0 until n) {
+            val r = halves[i] + margin
+            x0 = min(x0, xs[i] - r)
+            y0 = min(y0, ys[i] - r)
+            x1 = max(x1, xs[i] + r)
+            y1 = max(y1, ys[i] + r)
+        }
+        val lines = passLines(passes, margin)
+        val shows = Squares(ink, n, margin / 2f, lines, lines.size / 5)
+            .showing((x0 + x1) / 2f, (y0 + y1) / 2f, max(x1 - x0, y1 - y0) / 2f)
+        val live = BooleanArray(n) { !starts[it] && shows[it] }
+        // The page in squares: those the ink that still shows reaches.
+        val cw = ceil((x1 - x0) / TRIM_CELL).toInt() + 1
+        val ch = ceil((y1 - y0) / TRIM_CELL).toInt() + 1
+        if (cw <= 0 || ch <= 0 || cw.toLong() * ch > 4_000_000L) return null
+        val reached = BooleanArray(cw * ch)
+        for (k in 0 until n) {
+            if (!live[k]) continue
+            val o = k * 5
+            val pad = ink[o + 4] + margin + 1f
+            val ca = floor((min(ink[o], ink[o + 2]) - pad - x0) / TRIM_CELL).toInt().coerceIn(0, cw - 1)
+            val cb = floor((max(ink[o], ink[o + 2]) + pad - x0) / TRIM_CELL).toInt().coerceIn(0, cw - 1)
+            val ra = floor((min(ink[o + 1], ink[o + 3]) - pad - y0) / TRIM_CELL).toInt().coerceIn(0, ch - 1)
+            val rb = floor((max(ink[o + 1], ink[o + 3]) + pad - y0) / TRIM_CELL).toInt().coerceIn(0, ch - 1)
+            for (yy in ra..rb) for (xx in ca..cb) reached[yy * cw + xx] = true
+        }
+        // Every row's place, and the bands that touch ink that still shows: needed[g] is the
+        // bands from row g to row g + 1.
+        val ats = IntArray(rows)
+        val needed = BooleanArray(rows)
+        val firstOf = IntArray(views.size)
+        run {
+            var from = 0
+            for ((q, v) in views.withIndex()) {
+                firstOf[q] = from
+                var at = v.rowAt
+                for (r in 0 until v.rows) {
+                    if (r > 0) at += record.getStep(v.row + r - 1)
+                    ats[v.row + r] = at
+                }
+                for (j in (if (v.rowStart) 0 else 1) until v.rows - 1) {
+                    val g = v.row + j
+                    var touch = false
+                    var c = marks[g]
+                    while (c < marks[g + 1] && !touch) {
+                        var bx0 = Float.MAX_VALUE
+                        var by0 = Float.MAX_VALUE
+                        var bx1 = -Float.MAX_VALUE
+                        var by1 = -Float.MAX_VALUE
+                        for (k in c until c + MixMeshBuilder.BAND) {
+                            bx0 = min(bx0, old.verts[k * 2])
+                            bx1 = max(bx1, old.verts[k * 2])
+                            by0 = min(by0, old.verts[k * 2 + 1])
+                            by1 = max(by1, old.verts[k * 2 + 1])
+                        }
+                        if (bx1 >= x0 && bx0 <= x1 && by1 >= y0 && by0 <= y1) {
+                            val ca = floor((bx0 - x0) / TRIM_CELL).toInt().coerceIn(0, cw - 1)
+                            val cb = floor((bx1 - x0) / TRIM_CELL).toInt().coerceIn(0, cw - 1)
+                            val ra = floor((by0 - y0) / TRIM_CELL).toInt().coerceIn(0, ch - 1)
+                            val rb = floor((by1 - y0) / TRIM_CELL).toInt().coerceIn(0, ch - 1)
+                            for (yy in ra..rb) for (xx in ca..cb) if (reached[yy * cw + xx]) touch = true
+                        }
+                        c += MixMeshBuilder.BAND
+                    }
+                    if (!touch) continue
+                    needed[g] = true
+                    // The ink under a needed band is kept with it.
+                    val a = firstOf[q]
+                    val z = a + v.points - 1
+                    val lo = (ats[g] / 100f).coerceIn(along[a], along[z])
+                    val hi = (ats[g + 1] / 100f).coerceIn(along[a], along[z])
+                    for (k in a + 1..z) if (along[k] >= lo && along[k - 1] <= hi) live[k] = true
+                }
+                from += v.points
+            }
+        }
+        // A short stretch that does not show is kept: a part costs more than it saves.
+        var c = 1
+        while (c < n) {
+            if (starts[c] || live[c]) {
+                c++
+                continue
+            }
+            var e = c
+            while (e + 1 < n && !starts[e + 1] && !live[e + 1]) e++
+            if (e - c + 1 < TRIM_LINES) for (k in c..e) live[k] = true
+            c = e + 1
+        }
+        val b = s.toBuilder().clearDx().clearDy().clearParts().clearErased().setLength(length)
+        val kept = BooleanArray(n)
+        val from = ArrayList<Int>()
+        // The new record's rows, and for each new part with rows the old picture's corners it
+        // must hold: from, to.
+        val newAts = ArrayList<Int>()
+        val newStarts = ArrayList<Boolean>()
+        val newLanes = java.io.ByteArrayOutputStream()
+        val want = ArrayList<IntArray>()
+        val covered = BooleanArray(rows)
+        val where = FloatArray(9)
+        var dropped = false
+        var px = 0
+        var py = 0
+        var q = 0
+        c = 1
+        while (c < n) {
+            if (starts[c]) {
+                c++
+                continue
+            }
+            if (!live[c]) {
+                dropped = true
+                c++
+                continue
+            }
+            var e = c
+            while (e + 1 < n && !starts[e + 1] && live[e + 1]) e++
+            // Lines c to e: points c - 1 to e, all of one old part.
+            while (q + 1 < views.size && firstOf[q + 1] <= c - 1) q++
+            val v = views[q]
+            val a = firstOf[q]
+            val z = a + v.points - 1
+            if (e > z) return null
+            val part = com.atlvscw.slivernotes.proto.BrushPart.newBuilder().setPoints(e - c + 2)
+            if (along[c - 1] == 0f) part.setFirst(true) else part.setWalked(along[c - 1])
+            // Its rows: from the first needed band that lies along it to the last.
+            var rf = -1
+            var rl = -1
+            for (j in (if (v.rowStart) 0 else 1) until v.rows - 1) {
+                val g = v.row + j
+                if (!needed[g]) continue
+                val lo = (ats[g] / 100f).coerceIn(along[a], along[z])
+                val hi = (ats[g + 1] / 100f).coerceIn(along[a], along[z])
+                if (hi < along[c - 1] || lo > along[e]) continue
+                if (rf < 0) rf = j
+                rl = j + 1
+            }
+            if (rf >= 0) {
+                val r0 = if (rf == 0) 0 else rf - 1
+                // The points its rows are placed from: for each row the point just before it,
+                // two more before that and three after.
+                val m = v.xs.size
+                var low = m
+                var high = 0
+                for (r in r0..rl) {
+                    val place = ats[v.row + r] / 100f
+                    val at = BrushMix.place(v.xs, v.ys, v.arcs, v.halves, m, place, 0f, where)
+                    low = min(low, at - 2)
+                    high = max(high, at + 3)
+                    // And every point whose round ink a row may be measured against (item 682).
+                    var j = at
+                    while (j > 0 && place - v.arcs[j] <= scan) j--
+                    low = min(low, j)
+                    j = at + 1
+                    while (j < m - 1 && v.arcs[j] - place <= scan) j++
+                    high = max(high, j)
+                }
+                low = max(0, low)
+                high = min(m - 1, high)
+                val inkLo = v.before + (c - 1 - a)
+                val inkHi = v.before + (e - a)
+                val before = max(0, inkLo - low)
+                val after = max(0, high - inkHi)
+                var lx = v.ix[inkLo]
+                var ly = v.iy[inkLo]
+                for (j in inkLo - before until inkLo) {
+                    part.addBeforeDx(v.ix[j] - lx).addBeforeDy(v.iy[j] - ly)
+                    lx = v.ix[j]
+                    ly = v.iy[j]
+                }
+                if (before > 0) part.setBeforeWalked(v.arcs[inkLo - before])
+                lx = v.ix[inkHi]
+                ly = v.iy[inkHi]
+                for (j in inkHi + 1..inkHi + after) {
+                    part.addAfterDx(v.ix[j] - lx).addAfterDy(v.iy[j] - ly)
+                    lx = v.ix[j]
+                    ly = v.iy[j]
+                }
+                part.setRows(rl - r0 + 1).setRowAt(ats[v.row + r0]).setRowStart(rf == 0)
+                for (r in r0..rl) {
+                    newAts.add(ats[v.row + r])
+                    newStarts.add(r == r0)
+                    newLanes.write(lanes, (v.row + r) * BrushMix.LANES * 3, BrushMix.LANES * 3)
+                }
+                for (j in rf until rl) covered[v.row + j] = true
+                want.add(intArrayOf(marks[v.row + rf], marks[v.row + rl], newAts.size - 1, rl - rf))
+            }
+            b.addParts(part)
+            for (i in c - 1..e) {
+                b.addDx(ix[i] - px)
+                b.addDy(iy[i] - py)
+                px = ix[i]
+                py = iy[i]
+                from.add(i)
+            }
+            for (k in c..e) kept[k] = true
+            c = e + 1
+        }
+        if (!dropped || from.isEmpty()) return null
+        // Every band that touches ink that shows must be among those kept.
+        for (g in 0 until rows) if (needed[g] && !covered[g]) return null
+        if (newAts.size >= 2) {
+            val rec = com.atlvscw.slivernotes.proto.BrushMix.newBuilder().setStart(newAts[0])
+            for (g in 1 until newAts.size) rec.addStep(if (newStarts[g]) 0 else newAts[g] - newAts[g - 1])
+            rec.setLanes(BrushMix.packed(newLanes.toByteArray()))
+            b.setMix(rec)
+        } else {
+            b.clearMix()
+        }
+        keepTouching(b, passes, ink, kept, margin) ?: return null
+        val next = b.build()
+        // The check: every point kept is as wide as it was.
+        val (nx, ny) = BrushInk.pointsOf(next)
+        if (nx.size != from.size) return null
+        val now = BrushInk.halvesOf(next, nx, ny)
+        for (k in from.indices) {
+            val i = from[k]
+            if (nx[k].toRawBits() != xs[i].toRawBits() || ny[k].toRawBits() != ys[i].toRawBits()) return null
+            if (now[k].toRawBits() != halves[i].toRawBits()) return null
+        }
+        // And every band kept is the old picture's band, corner for corner and color for color.
+        if (newAts.size >= 2) {
+            val newMarks = IntArray(newAts.size)
+            val made = BrushMix.meshOf(next, nx, ny, now, 1f, ptPerDp, newMarks) ?: return null
+            var o = 0
+            for (w in want) {
+                if (newMarks[w[2]] - o != w[1] - w[0]) return null
+                for (i in w[0] until w[1]) {
+                    if (old.verts[i * 2].toRawBits() != made.verts[o * 2].toRawBits()) return null
+                    if (old.verts[i * 2 + 1].toRawBits() != made.verts[o * 2 + 1].toRawBits()) return null
+                    if (old.colors[i] != made.colors[o]) return null
+                    o++
+                }
+            }
+            if (o != made.count) return null
+        } else if (want.isNotEmpty()) {
+            return null
         }
         return next
     }

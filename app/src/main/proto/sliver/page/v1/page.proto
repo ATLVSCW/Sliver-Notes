@@ -88,7 +88,18 @@ message BrushPart {
   float at_y = 10;
   bool has_at = 11;              // a stamp was laid along the path before this part
   bool skip = 12;                // the next close pen reading is left out
-  float walked = 13;             // how far along the path of stamps the part starts, in points. Smooth: how far along the whole stroke its first point is (the only field a Smooth part uses besides points and first)
+  float walked = 13;             // how far along the path of stamps the part starts, in points. Smooth: how far along the whole stroke its first point is (the only field a Smooth part uses besides points and first, until it picked up colors)
+  // Smooth with picked up colors only (item 677). The rows of colors are placed from the stroke's
+  // points, a few on either side of each row, so a part keeps the points that lay just before and
+  // just after it. They carry no ink and are not among the stroke's points: they only place rows.
+  repeated sint32 before_dx = 14; // the points just before the part, in the order they were drawn, in 1/100 point: the first as a step from the part's first point, each later one as a step from the one before
+  repeated sint32 before_dy = 15;
+  float before_walked = 16;      // how far along the whole stroke the first of them is, in points
+  repeated sint32 after_dx = 17; // the points just after the part: the first as a step from the part's last point, each later one from the one before
+  repeated sint32 after_dy = 18;
+  uint32 rows = 19;              // how many of the stroke's rows of colors (BrushMix) are this part's; the parts' rows follow each other in the record
+  sint32 row_at = 20;            // the place of the part's first row along the whole stroke, in 1/100 point. The record's step into a part's first row is not used
+  bool row_start = 21;           // the part's first row is the whole stroke's first row. Otherwise its first row only gives the turn into its second, and colors are laid from the second row on
 }
 
 // What a Pencil stroke had under it when it was drawn (the designer): for each spot of a grid

@@ -352,7 +352,7 @@ object InkPages {
      */
     @Volatile private var holding = false
 
-    private class Pending(val pk: String, val shape: InkShape, val look: PageLook, val widthPx: Int, val onShown: () -> Unit, val take: Take? = null)
+    private class Pending(val pk: String, val shape: InkShape, val look: PageLook, val widthPx: Int, val onShown: () -> Unit, val take: Take? = null, val before: ((() -> Unit) -> Unit)? = null)
 
     /**
      * A finished Pencil stroke's pixels, worked out on the ink thread but not on its page's
@@ -424,7 +424,13 @@ object InkPages {
             if (!holding) flush()
             // After every stroke before this moment has had its turn: anything still waiting to
             // be shown is shown, unless a stroke is being written again.
-            main.post { if (!holding) showWaiting() }
+            main.post {
+                // A hand-over still getting ready shows them itself.
+                if (!holding && readying == 0 && shownLater.isNotEmpty()) {
+                    val before = readyLater
+                    handOver(before) { if (!holding) showWaiting() }
+                }
+            }
         }
     }
 
@@ -435,17 +441,47 @@ object InkPages {
         for (run in later) run()
     }
 
+    /** How many hand-overs wait for the live layer to be ready for them ([handOver]). Main thread only. */
+    private var readying = 0
+    /** Gets the live layer ready for the strokes in [shownLater]. Main thread only. */
+    private var readyLater: ((() -> Unit) -> Unit)? = null
+
+    /**
+     * Runs [run], which puts strokes on their pages, once the live layer is ready for it
+     * (item 689): [before] is given what to run, and runs it on the main thread a moment later.
+     */
+    private fun handOver(before: ((() -> Unit) -> Unit)?, run: () -> Unit) {
+        if (before == null) {
+            run()
+            return
+        }
+        readying++
+        before {
+            readying--
+            run()
+        }
+    }
+
     /**
      * Shows a change on the main thread. A Pencil stroke's ([pencil]) waits while another stroke
      * is being written, and is then shown together with the next one.
      */
-    private fun show(pencil: Boolean, run: () -> Unit) {
+    private fun show(pencil: Boolean, before: ((() -> Unit) -> Unit)?, run: () -> Unit) {
         main.post {
             if (pencil && holding) {
                 shownLater.add(run)
+                readyLater = before
             } else {
-                showWaiting()
-                run()
+                handOver(before) {
+                    // Another stroke can have started while the layer got ready.
+                    if (pencil && holding) {
+                        shownLater.add(run)
+                        readyLater = before
+                    } else {
+                        showWaiting()
+                        run()
+                    }
+                }
             }
         }
     }
@@ -477,7 +513,7 @@ object InkPages {
         }
         // Not shown here ([post] false): the caller shows them in the same go as its own stroke.
         if (!post) return run
-        show(true, run)
+        show(true, batch.last().before, run)
         return null
     }
 
@@ -863,7 +899,8 @@ object InkPages {
      * A finished stroke goes on its page. On the main thread, right
      * away: it goes into the page's strokes and the page is saved (hard rule A2; Appendix B
      * section 7). Then, on the ink thread, its shape is built once and only it is added to the
-     * page's picture [widthPx] wide. [onShown] runs on the main thread once the page shows it.
+     * page's picture [widthPx] wide. [onShown] runs on the main thread once the page shows it;
+     * [before] gets the live layer ready first ([handOver]).
      * Returns the stroke's place among the page's items, or -1 when the page's strokes are not
      * read in; nothing is saved then.
      */
@@ -873,6 +910,7 @@ object InkPages {
         look: PageLook,
         widthPx: Int,
         item: Item,
+        before: ((() -> Unit) -> Unit)? = null,
         onShown: () -> Unit,
     ): Int {
         val note = session.inkKey
@@ -917,7 +955,7 @@ object InkPages {
                         InkShapes.warm(shape, widthPx / look.width)
                     }
                     if (holding) {
-                        pending.add(Pending(pk, shape, look, widthPx, onShown, take))
+                        pending.add(Pending(pk, shape, look, widthPx, onShown, take, before))
                         return@execute
                     }
                 }
@@ -939,8 +977,8 @@ object InkPages {
                     // the page's shapes in its place, and its box is drawn again.
                     addBehind(pk, shape, look, widthPx, take)
                 } else if (shape != null) {
-                    add(pk, shape, look, widthPx, if (pencil) laid else null, take)
-                    addSharp(pk, shape, look, widthPx, if (pencil) laid else null, take)
+                    add(pk, shape, look, widthPx, if (pencil || before != null) laid else null, take)
+                    addSharp(pk, shape, look, widthPx, if (pencil || before != null) laid else null, take)
                 }
                 if (shape != null) keepPiece(take)
             } catch (e: Throwable) {
@@ -950,7 +988,7 @@ object InkPages {
                 dropPictures(pk)
             }
             val first = waited
-            show(pencil) {
+            show(pencil, before) {
                 first?.invoke()
                 commit(laid)
                 versions[pk] = (versions[pk] ?: 0) + 1

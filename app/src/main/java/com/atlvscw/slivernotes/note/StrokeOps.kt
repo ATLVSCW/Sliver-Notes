@@ -266,6 +266,64 @@ object StrokeOps {
                     .setWalked(part.walked * k),
             )
         }
+        // A Smooth stroke's parts that picked up colors (item 677): the points kept beside each
+        // part, which only place its rows of colors, go through the same change, and so do the
+        // places kept with them.
+        if (k > 0f && bld.partsCount > 0) {
+            val n = min(s.dxCount, s.dyCount)
+            val ox = IntArray(n)
+            val oy = IntArray(n)
+            var x = 0
+            var y = 0
+            for (i in 0 until n) {
+                x += s.getDx(i)
+                y += s.getDy(i)
+                ox[i] = x
+                oy[i] = y
+            }
+            fun mapX(px: Int, py: Int) = ((a * (px / 100f) + b * (py / 100f) + tx) * 100f).roundToInt()
+            fun mapY(px: Int, py: Int) = ((c * (px / 100f) + d * (py / 100f) + ty) * 100f).roundToInt()
+            var from = 0
+            for (e in 0 until bld.partsCount) {
+                val part = bld.getParts(e)
+                if (part.points < 1 || from + part.points > n) break
+                val before = min(part.beforeDxCount, part.beforeDyCount)
+                val after = min(part.afterDxCount, part.afterDyCount)
+                if (before > 0 || after > 0 || part.rows > 0) {
+                    val pb = part.toBuilder().clearBeforeDx().clearBeforeDy().clearAfterDx().clearAfterDy()
+                    var qx = ox[from]
+                    var qy = oy[from]
+                    var lx = mapX(qx, qy)
+                    var ly = mapY(qx, qy)
+                    for (j in 0 until before) {
+                        qx += part.getBeforeDx(j)
+                        qy += part.getBeforeDy(j)
+                        val mx = mapX(qx, qy)
+                        val my = mapY(qx, qy)
+                        pb.addBeforeDx(mx - lx).addBeforeDy(my - ly)
+                        lx = mx
+                        ly = my
+                    }
+                    qx = ox[from + part.points - 1]
+                    qy = oy[from + part.points - 1]
+                    lx = mapX(qx, qy)
+                    ly = mapY(qx, qy)
+                    for (j in 0 until after) {
+                        qx += part.getAfterDx(j)
+                        qy += part.getAfterDy(j)
+                        val mx = mapX(qx, qy)
+                        val my = mapY(qx, qy)
+                        pb.addAfterDx(mx - lx).addAfterDy(my - ly)
+                        lx = mx
+                        ly = my
+                    }
+                    pb.setBeforeWalked(part.beforeWalked * k)
+                    if (kotlin.math.abs(k - 1f) > 0.0001f) pb.setRowAt((part.rowAt * k).roundToInt())
+                    bld.setParts(e, pb)
+                }
+                from += part.points
+            }
+        }
         if (s.hasCounts()) bld.clearCounts()
         if (s.length > 0f) bld.setLength(s.length * k)
         return item.toBuilder().setId(id).setStroke(bld).build()

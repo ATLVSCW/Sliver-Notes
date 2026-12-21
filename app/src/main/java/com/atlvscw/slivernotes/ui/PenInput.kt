@@ -685,7 +685,7 @@ fun Modifier.penInput(
                 leftHand = nibLeft,
             )
             val item = Item.newBuilder().setId(NoteFormat.newItemId()).setStroke(stroke).build()
-            val index = InkPages.addStroke(session, page.id, look, widthPx, item) { live.pageHasIt() }
+            val index = InkPages.addStroke(session, page.id, look, widthPx, item, live::beforePage) { live.pageHasIt() }
             kept = index >= 0
             // One Undo step (item 27).
             if (kept) InkHistory.of(session).added(page.id, index, item)

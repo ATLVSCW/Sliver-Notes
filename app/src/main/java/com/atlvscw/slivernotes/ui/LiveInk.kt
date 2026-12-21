@@ -6,6 +6,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.RenderNode
@@ -14,6 +15,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import android.view.Choreographer
+import android.view.PixelCopy
 import android.view.SurfaceControl
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -128,6 +130,15 @@ class LiveInk {
     fun end(kept: Boolean) {
         front?.end(kept)
         if (!kept) clearFallback()
+    }
+
+    /**
+     * Finished strokes are about to go on their page: [then] puts them there. It runs on the main
+     * thread, a moment later when the layer takes its photo of the page first ([FrontInk.beforePage]).
+     */
+    fun beforePage(then: () -> Unit) {
+        val f = layer()
+        if (f != null) f.beforePage(then) else then()
     }
 
     /** The page now shows the kept stroke. */
@@ -266,6 +277,9 @@ class LiveLine(
 /** A ready picture the chip was asked for ([FrontInk.chipReady]): null when it could not make it. */
 internal class ReadyMade(val picture: Bitmap?, val zoom: Float, val x: Int, val y: Int)
 
+/** A photo of the page as it was before its newest strokes ([FrontInk.beforePage]), and its place on the layer. */
+internal class PagePhoto(val picture: Bitmap, val x: Int, val y: Int)
+
 /** One update of the live stroke. */
 internal class LiveFrame(
     /** Clear the whole layer first. */
@@ -333,6 +347,12 @@ internal class LiveFrame(
      * again inside this update's box, under the stroke being written.
      */
     var under: List<LiveFrame> = emptyList()
+
+    /** Set by [FrontInk]: the photo of the page to lay under the layer's ink, while there is one. */
+    var photo: PagePhoto? = null
+
+    /** Set by [FrontInk]: told, on the layer's own thread, once [photo] is drawn. */
+    var photoDrawn: (() -> Unit)? = null
 
     /** A finished Pencil stroke still on the layer: its texture, kept once worked out ([LivePainter.drawKept]). */
     var kept: PencilTexture? = null
@@ -440,12 +460,32 @@ internal class FrontInk private constructor(private val view: SurfaceView) {
         }
     }
 
-    private val renderer = CanvasFrontBufferedRenderer(view, object : CanvasFrontBufferedRenderer.Callback<LiveFrame> {
-        override fun onDrawFrontBufferedLayer(canvas: Canvas, bufferWidth: Int, bufferHeight: Int, param: LiveFrame) {
-            drawFront(canvas, param)
+    /** Lays the page's photo behind what the layer shows ([beforePage]). */
+    private val photoPaint = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OVER) }
+
+    /**
+     * What the renderer is handed for one update (item 690). It keeps everything it was handed
+     * until the layer is switched off, and the layer now stays on from stroke to stroke, so the
+     * update itself is taken out once it is drawn and its pictures can be let go.
+     */
+    private class Handed(var frame: LiveFrame?)
+
+    private val renderer = CanvasFrontBufferedRenderer(view, object : CanvasFrontBufferedRenderer.Callback<Handed> {
+        override fun onDrawFrontBufferedLayer(canvas: Canvas, bufferWidth: Int, bufferHeight: Int, param: Handed) {
+            val frame = param.frame ?: return
+            param.frame = null
+            drawFront(canvas, frame)
+            // Under the ink just drawn and all the ink already there, never over it.
+            frame.photo?.let { canvas.drawBitmap(it.picture, it.x.toFloat(), it.y.toFloat(), photoPaint) }
+            // The stroke being written goes on holding its newest update; the photo is not needed again,
+            frame.photo = null
+            // nor what lay under the strokes that now lie under this one.
+            if (latest === frame) for (u in frame.under) u.under = emptyList()
+            frame.photoDrawn?.invoke()
+            frame.photoDrawn = null
         }
 
-        override fun onDrawMultiBufferedLayer(canvas: Canvas, bufferWidth: Int, bufferHeight: Int, params: Collection<LiveFrame>) {
+        override fun onDrawMultiBufferedLayer(canvas: Canvas, bufferWidth: Int, bufferHeight: Int, params: Collection<Handed>) {
             // The finished stroke is on its page's picture; this layer is only ever cleared.
             canvas.drawColor(0, PorterDuff.Mode.CLEAR)
         }
@@ -476,6 +516,24 @@ internal class FrontInk private constructor(private val view: SurfaceView) {
     private var veilToken = 0
     private var unveilAfterFirst = false
 
+    /** Every stroke on the layer since it was last cleared is a solid Smooth Paintbrush stroke ([keepOn]). */
+    private var layerSolid = true
+    /** Strokes handed to their page whose page's drawing the screen has not confirmed yet ([keepOn]). Main thread. */
+    private var settling: List<LiveFrame> = emptyList()
+
+    // The hand-over with the page's photo ([beforePage]). Main thread.
+    /** The photo under the layer's ink, until the screen shows the strokes on their page. */
+    private var photo: PagePhoto? = null
+    /** What puts strokes on their page, for the hand-overs whose turn has not come, oldest first. */
+    private val swaps = ArrayDeque<() -> Unit>()
+    /** The same for the hand-over that waits for its photo now. */
+    private var swapNow: (() -> Unit)? = null
+    /** A hand-over is going on, from its photo to the screen's word. */
+    private var swapping = false
+    private var swapToken = 0
+    /** [swapNow] runs: [pageHasIt] only counts the strokes; the hand-over does the rest. */
+    private var counting = false
+
     /** The finished strokes still on the layer, oldest first: each one's last update. Main thread. */
     private var heldStrokes: List<LiveFrame> = emptyList()
     /** The newest update of the stroke being written. Main thread. */
@@ -498,13 +556,14 @@ internal class FrontInk private constructor(private val view: SurfaceView) {
         frame.zoom = spaceZoom
         frame.shiftX = spaceLeft
         frame.shiftY = spaceTop
-        frame.under = heldStrokes
+        frame.under = if (settling.isEmpty()) heldStrokes else settling + heldStrokes
+        frame.photo = photo
         if (frame.restyle != null) {
             restyleSeq = frame.seq
             backlogLeft = true
         }
         submitted = frame.seq
-        renderer.renderFrontBufferedLayer(frame)
+        renderer.renderFrontBufferedLayer(Handed(frame))
     }
 
     /** One update on the layer's own thread: the pen's ink, then finished tiles are pasted in. */
@@ -891,6 +950,7 @@ internal class FrontInk private constructor(private val view: SurfaceView) {
      * box first, oldest first, then the stroke being written on top.
      */
     private fun drawTip(canvas: Canvas, f: LiveFrame) {
+        if (f.brush && !f.standIn && drawBrushTip(canvas, f)) return
         val d = f.dirty
         var any = false
         if (!f.clearAll) for (u in f.under) if (reaches(u, d)) { any = true; break }
@@ -927,6 +987,49 @@ internal class FrontInk private constructor(private val view: SurfaceView) {
             }
         }
         if (strip != null) drawStandIn(canvas, f, strip) else painter.draw(canvas, f, clear = false)
+    }
+
+    /** Lays a finished piece over what the layer shows, in place of it ([drawBrushTip]). */
+    private val wholePaint = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC) }
+
+    /**
+     * The Smooth Paintbrush's own update (item 685; the designer: the whole stroke flashes while
+     * it is made, and fast strokes glitch until they are laid down). This layer is on the screen
+     * while it is drawn on, so a box that is wiped and then painted again can be seen wiped. Its
+     * box is never wiped here: everything in it (the finished strokes still waiting, then the
+     * stroke being written) is painted out of sight first, exactly as [drawTip] paints it, and
+     * that finished piece takes the box's place in one go. The same pixels as before. False when
+     * there is nothing of the box on the stroke's page: [drawTip] then goes on as always.
+     */
+    private fun drawBrushTip(canvas: Canvas, f: LiveFrame): Boolean {
+        if (!BRUSH_TIP_WHOLE) return false
+        val d = f.dirty
+        val l = max(d[0], f.left)
+        val t = max(d[1], f.top)
+        val r = min(d[2], f.left + f.pageW)
+        val b = min(d[3], f.top + f.pageH)
+        if (r <= l || b <= t) return false
+        if (f.clearAll) canvas.drawColor(0, PorterDuff.Mode.CLEAR)
+        val box = floatArrayOf(l, t, r, b)
+        val count = canvas.save()
+        try {
+            canvas.clipRect(l, t, r, b)
+            canvas.saveLayer(l, t, r, b, wholePaint)
+            for (u in f.under) {
+                if (!reaches(u, box)) continue
+                if (u.pencil != null) {
+                    if (f.zoom != 1f && !softNow) keptSoft(canvas, u, box) else painter.drawKept(canvas, u, box)
+                } else if (u.brush && layReady(canvas, u, box, f.zoom)) {
+                    // Laid down from its ready picture.
+                } else {
+                    painter.draw(canvas, u.boxed(box), clear = false)
+                }
+            }
+            painter.draw(canvas, f, clear = false)
+        } finally {
+            canvas.restoreToCount(count)
+        }
+        return true
     }
 
     private val readyPaint = Paint(Paint.FILTER_BITMAP_FLAG)
@@ -1322,6 +1425,12 @@ internal class FrontInk private constructor(private val view: SurfaceView) {
         prevStraight = null
         // Strokes still on the layer stay while their page does not show them yet.
         clearNext = !shown || waiting == 0
+        if (settling.isNotEmpty()) {
+            // Strokes just handed over are not confirmed on the screen yet ([keepOn]): they stay
+            // on the layer under this stroke, and the wipe that was waiting for them is called off.
+            veilToken++
+            clearNext = false
+        }
         if (veiled) {
             // The layer is still switched off from the Pencil's hand-over (see [pageHasIt]): what
             // is left on it is cleared with this stroke's first update, and it is switched back
@@ -1332,6 +1441,7 @@ internal class FrontInk private constructor(private val view: SurfaceView) {
         }
         // A layer that is cleared with this stroke's first update holds no finished strokes.
         if (clearNext) heldStrokes = emptyList()
+        if (clearNext) layerSolid = true
         lastFrame = null
     }
 
@@ -1371,6 +1481,7 @@ internal class FrontInk private constructor(private val view: SurfaceView) {
             line.frame(clearNext, line.pixelBox(from))
         }
         if (line.pencil != null || line.veil) pencilOn = true
+        if (!(frame.brush && (frame.color ushr 24) == 0xFF)) layerSolid = false
         lastFrame = frame
         submit(frame)
         shown = true
@@ -1399,14 +1510,24 @@ internal class FrontInk private constructor(private val view: SurfaceView) {
     }
 
     fun pageHasIt() {
+        var handed: LiveFrame? = null
         if (waiting > 0) {
             waiting--
             // Strokes go on their pages in the order they were written: the oldest one here is
             // on its page now, so updates wipe it from their boxes again, as they always did.
-            if (heldStrokes.isNotEmpty()) heldStrokes = heldStrokes.drop(1)
+            if (heldStrokes.isNotEmpty()) {
+                handed = heldStrokes[0]
+                heldStrokes = heldStrokes.drop(1)
+            }
+        }
+        if (counting) {
+            // They stay on the layer, over the page's photo, until the screen has their page ([confirm]).
+            if (handed != null && photo != null) settling = settling + handed
+            return
         }
         if (waiting > 0 || drawing || !shown) return
         val choreographer = Choreographer.getInstance()
+        if (pencilOn && KEEP_LAYER_ON && layerSolid && keepOn(choreographer, handed)) return
         if (pencilOn && veil()) {
             // The Pencil (the designer: the stroke flashed darker when the pen
             // lifted). Its ink is specks with soft edges, so the stroke on this layer and the
@@ -1450,6 +1571,7 @@ internal class FrontInk private constructor(private val view: SurfaceView) {
 
     /** The pages moved: nothing on the layer may stay put above them. */
     fun pagesMoved() {
+        dropSwaps()
         if (!drawing && shown && waiting == 0) hideNow()
     }
 
@@ -1460,6 +1582,8 @@ internal class FrontInk private constructor(private val view: SurfaceView) {
         pencilOn = false
         backlogLeft = false
         heldStrokes = emptyList()
+        settling = emptyList()
+        photo = null
         if (renderer.isValid()) renderer.commit()
     }
 
@@ -1468,7 +1592,211 @@ internal class FrontInk private constructor(private val view: SurfaceView) {
         if (!shown || !renderer.isValid()) return
         strokeToken++
         heldStrokes = emptyList()
+        settling = emptyList()
+        photo = null
         submit(LiveFrame(true, 0, 0f, NO_POINTS, NO_POINTS, 0, 1f, 0f, 0f, 0f, 0f, NO_BOX))
+    }
+
+    /**
+     * The hand-over for every pen, at any opacity (item 689; the designer: a stroke flashed now
+     * and then when the pen lifted). Before the finished strokes go on their page, a photo of the
+     * page is laid on the layer under their ink, so the layer shows by itself what the screen
+     * shows already. [then] puts the strokes on the page underneath, where the photo hides them:
+     * see-through ink and specks never show twice. Once the screen has the page with the strokes,
+     * the layer is wiped in place. It is never switched off. One hand-over at a time; the others
+     * wait their turn, their strokes still on the layer. With no photo in time, the strokes are
+     * handed over the old way ([pageHasIt]).
+     */
+    fun beforePage(then: () -> Unit) {
+        if (!PAGE_PHOTO) {
+            then()
+            return
+        }
+        swaps.addLast(then)
+        if (!swapping) nextSwap()
+    }
+
+    private fun nextSwap() {
+        val then = swaps.removeFirstOrNull() ?: return
+        swapping = true
+        swapNow = then
+        val token = ++swapToken
+        val asked = try {
+            askPhoto(token)
+        } catch (e: Throwable) {
+            Log.w("SliverNotes", "Could not take the page's photo", e)
+            false
+        }
+        if (asked) main.postDelayed({ swap(token) }, PHOTO_WAIT_MS) else swap(token)
+    }
+
+    /** Asks for the photo of the page under every finished stroke on the layer. False when there is none to take. */
+    private fun askPhoto(token: Int): Boolean {
+        if (!shown || veiled || !ready || heldStrokes.isEmpty()) return false
+        val window = windowOf(view.context) ?: return false
+        var x0 = Float.MAX_VALUE
+        var y0 = Float.MAX_VALUE
+        var x1 = -Float.MAX_VALUE
+        var y1 = -Float.MAX_VALUE
+        for (u in heldStrokes) {
+            val b = u.inkBox()
+            x0 = min(x0, b[0])
+            y0 = min(y0, b[1])
+            x1 = max(x1, b[2])
+            y1 = max(y1, b[3])
+        }
+        val l = max(0, floor(spaceLeft + x0 * spaceZoom).toInt() - PHOTO_PAD)
+        val t = max(0, floor(spaceTop + y0 * spaceZoom).toInt() - PHOTO_PAD)
+        val r = min(view.width, ceil(spaceLeft + x1 * spaceZoom).toInt() + PHOTO_PAD)
+        val b = min(view.height, ceil(spaceTop + y1 * spaceZoom).toInt() + PHOTO_PAD)
+        if (r <= l || b <= t) return false
+        val at = IntArray(2)
+        view.getLocationInWindow(at)
+        val picture = Bitmap.createBitmap(r - l, b - t, Bitmap.Config.ARGB_8888)
+        PixelCopy.request(window, Rect(at[0] + l, at[1] + t, at[0] + r, at[1] + b), picture, { result ->
+            if (token == swapToken && swapNow != null) {
+                if (result == PixelCopy.SUCCESS && shown && renderer.isValid()) {
+                    picture.setHasAlpha(false)
+                    photo = PagePhoto(picture, l, t)
+                    val lay = LiveFrame(false, 0, 0f, NO_POINTS, NO_POINTS, 0, 1f, 0f, 0f, 0f, 0f, NO_BOX, pump = true)
+                    // The strokes go on their page only after the layer has drawn the photo.
+                    lay.photoDrawn = { main.post { swap(token) } }
+                    submit(lay)
+                } else {
+                    swap(token)
+                }
+            }
+        }, main)
+        return true
+    }
+
+    /** The strokes of this hand-over go on their page now. Only the first call for it counts. */
+    private fun swap(token: Int) {
+        if (token != swapToken) return
+        val then = swapNow ?: return
+        swapNow = null
+        if (photo == null) {
+            swapping = false
+            then()
+            nextSwap()
+            return
+        }
+        counting = true
+        try {
+            then()
+        } finally {
+            counting = false
+        }
+        confirm(token)
+    }
+
+    /** Waits until the screen has the window's drawing that shows the strokes on their page. */
+    private fun confirm(token: Int) {
+        val word = Runnable { if (token == swapToken && swapping) swapped() }
+        try {
+            val root = view.rootSurfaceControl
+            if (root != null && settling.isNotEmpty()) {
+                val note = SurfaceControl.Transaction()
+                note.addTransactionCommittedListener({ r -> main.post(r) }, { word.run() })
+                root.applyTransactionOnDraw(note)
+            }
+        } catch (e: Throwable) {
+            Log.w("SliverNotes", "Could not ask when the page is on the screen", e)
+        }
+        main.postDelayed(word, KEEP_GIVE_UP_MS)
+    }
+
+    /** The page shows the strokes by itself now: the next hand-over starts, or the layer is wiped, still on. */
+    private fun swapped() {
+        swapping = false
+        photo = null
+        settling = emptyList()
+        if (swaps.isNotEmpty()) {
+            nextSwap()
+            return
+        }
+        if (drawing || waiting > 0 || !shown) return
+        val choreographer = Choreographer.getInstance()
+        val token = ++hideToken
+        var frames = 0
+        choreographer.postFrameCallback(object : Choreographer.FrameCallback {
+            override fun doFrame(frameTimeNanos: Long) {
+                if (token != hideToken || drawing || waiting > 0) return
+                if (++frames < KEEP_WIPE_FRAME) choreographer.postFrameCallback(this) else wipe()
+            }
+        })
+    }
+
+    /** The pages move, or the layer goes: every stroke goes on its page right now, with no photo. */
+    private fun dropSwaps() {
+        if (!swapping && swaps.isEmpty()) return
+        swapToken++
+        swapping = false
+        photo = null
+        settling = emptyList()
+        val all = listOfNotNull(swapNow) + swaps
+        swapNow = null
+        swaps.clear()
+        counting = true
+        try {
+            for (then in all) then()
+        } finally {
+            counting = false
+        }
+    }
+
+    private fun windowOf(context: android.content.Context): android.view.Window? {
+        var c: android.content.Context? = context
+        while (c is android.content.ContextWrapper) {
+            if (c is android.app.Activity) return c.window
+            c = c.baseContext
+        }
+        return null
+    }
+
+    /**
+     * The hand-over with the layer left on (item 687; the designer: the stroke flashed now and
+     * then when the pen lifted, and far less with the screen's own layer mixing turned off).
+     * Switching the layer off and on at every lift made the screen put its layers together anew
+     * each time. Here nothing is switched: the stroke stays on the layer over the same stroke on
+     * its page, which shows no change while the ink is solid, and the layer is wiped in place,
+     * still on, once the screen has confirmed the drawing of the window that first shows the
+     * stroke on its page, and a few frames more. If no word comes, it is wiped after a short
+     * wait all the same. A stroke that starts first calls the wipe off ([begin]); the next lift
+     * asks again. False when it cannot be done: the layer is then handed over the old way.
+     */
+    private fun keepOn(choreographer: Choreographer, handed: LiveFrame?): Boolean = try {
+        val root = view.rootSurfaceControl
+        if (root == null) false else {
+            hideToken++
+            val token = ++veilToken
+            if (handed != null) settling = settling + handed
+            var asked = false
+            val confirmed = Runnable {
+                // The page shows it now: a new stroke's boxes need not draw it again. This holds
+                // also when a stroke that started since has called the wipe off.
+                if (!asked && handed != null) settling = settling.filter { it !== handed }
+                if (!asked && token == veilToken) {
+                    asked = true
+                    var frames = 0
+                    choreographer.postFrameCallback(object : Choreographer.FrameCallback {
+                        override fun doFrame(frameTimeNanos: Long) {
+                            if (token != veilToken || drawing || waiting > 0) return
+                            if (++frames < KEEP_WIPE_FRAME) choreographer.postFrameCallback(this) else wipe()
+                        }
+                    })
+                }
+                asked = true
+            }
+            val word = SurfaceControl.Transaction()
+            word.addTransactionCommittedListener({ r -> main.post(r) }, { confirmed.run() })
+            root.applyTransactionOnDraw(word)
+            main.postDelayed(confirmed, KEEP_GIVE_UP_MS)
+            true
+        }
+    } catch (e: Throwable) {
+        Log.w("SliverNotes", "Could not hand the live layer over while it stays on", e)
+        false
     }
 
     /**
@@ -1506,6 +1834,7 @@ internal class FrontInk private constructor(private val view: SurfaceView) {
     }
 
     fun release() {
+        dropSwaps()
         veilToken++
         workers.shutdownNow()
         renderer.release(true)
@@ -1522,6 +1851,24 @@ internal class FrontInk private constructor(private val view: SurfaceView) {
 
         /** and a new stroke waits until this long after the switch-off before switching it on (ms). */
         private const val VEIL_SETTLE_MS = 50L
+
+        /** Every stroke is handed over with the page's photo under it ([beforePage]). False: as before. */
+        private const val PAGE_PHOTO = true
+
+        /** How long a hand-over waits for its photo before it goes on without one (ms), */
+        private const val PHOTO_WAIT_MS = 80L
+
+        /** and how far past the ink the photo reaches, in screen pixels. */
+        private const val PHOTO_PAD = 3
+
+        /** Solid Smooth Paintbrush strokes are handed over with the layer left on ([keepOn]). False: as before. */
+        private const val KEEP_LAYER_ON = true
+
+        /** [keepOn]: the layer is wiped this many frames after the screen's word, */
+        private const val KEEP_WIPE_FRAME = 2
+
+        /** or this long after the hand-over when no word comes (ms). */
+        private const val KEEP_GIVE_UP_MS = 250L
 
         /** A straightened Pencil line's stand-in: how long the kept stretch of its middle is, in pixels. */
         private const val STRIP_MID = 384
@@ -1540,6 +1887,9 @@ internal class FrontInk private constructor(private val view: SurfaceView) {
 
         /** The zoomed Pencil: how far past the changed box the screen is drawn again, in 100% pixels, */
         private const val SOFT_PAD = 4f
+
+        /** The Smooth Paintbrush's update is laid down whole, never wiped first ([drawBrushTip]). False: as before. */
+        private const val BRUSH_TIP_WHOLE = true
 
         /** The most pixels a finished Smooth Paintbrush stroke's ready picture may have ([layReady]). */
         private const val READY_PIXELS = 1_500_000L

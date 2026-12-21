@@ -16,6 +16,7 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 import kotlin.math.sin
 import kotlin.random.Random
 
@@ -51,6 +52,12 @@ object BrushMix {
     /** A dab's 16 strips reach this much past the ink's edge, in dp; the ink's outline trims it. */
     const val MARGIN_DP = 1.5f
 
+    /** How far from either end of a stroke [width] wide, tapering over [taper], a row is measured as an end's row. */
+    fun zoneOf(width: Float, taper: Float): Float = taper + width
+
+    /** How far ahead and behind a row looks for round ink that reaches wider than its own, in half widths of the ink there. */
+    const val END_SCAN = 1.25f
+
     /** The dabs start and end this much past the round ends of the stroke, in dp. */
     const val EXT_DP = 2f
 
@@ -83,7 +90,7 @@ object BrushMix {
      */
     fun place(
         xs: FloatArray, ys: FloatArray, arcs: FloatArray, halves: FloatArray, n: Int,
-        at: Float, margin: Float, out: FloatArray,
+        at: Float, margin: Float, out: FloatArray, total: Float = 0f, zone: Float = 0f,
     ): Int {
         var lo = 0
         var hi = n - 1
@@ -108,9 +115,58 @@ object BrushMix {
             nx = out[5]
             ny = out[6]
         }
+        // Past either end of the stroke the row is carried on along the last piece of the line,
+        // so there it lies square across that piece: the round end is then covered whole,
+        // however the pen turned as it landed or lifted (item 682).
+        if (zone > 0f && (at < 0f || at > total)) {
+            val sx = xs[hi] - xs[lo]
+            val sy = ys[hi] - ys[lo]
+            val sl = hypot(sx, sy)
+            if (sl > 1e-4f) {
+                // The same side as the direction across found above.
+                val side = if (-sy * nx + sx * ny < 0f) -1f else 1f
+                nx = side * -sy / sl
+                ny = side * sx / sl
+            }
+        }
         out[2] = nx
         out[3] = ny
-        out[4] = max(0f, halves[lo] + (halves[hi] - halves[lo]) * fc) + margin
+        var half = max(0f, halves[lo] + (halves[hi] - halves[lo]) * fc)
+        // Where the ink widens quickly (a short taper, a round end) the round ink of the points
+        // just ahead and just behind reaches wider here than the ink's own half width, so the
+        // row reaches as wide as they do (item 682). Within [zone] of either end of the stroke,
+        // where the pen often lands or lifts with a turn, that round ink is measured from the
+        // row itself, across it, so a turned tip is covered too.
+        val ends = zone > 0f && (at < zone || at > total - zone)
+        val rx = out[0]
+        val ry = out[1]
+        var j = hi
+        while (j < n) {
+            val d = arcs[j] - at
+            val r = halves[j]
+            if (d > END_SCAN * r + margin) break
+            if (ends) {
+                val lon = (xs[j] - rx) * -ny + (ys[j] - ry) * nx
+                if (r > abs(lon)) half = max(half, abs((xs[j] - rx) * nx + (ys[j] - ry) * ny) + sqrt(r * r - lon * lon))
+            } else if (r > abs(d)) {
+                half = max(half, sqrt(r * r - d * d))
+            }
+            j++
+        }
+        j = lo
+        while (j >= 0) {
+            val d = at - arcs[j]
+            val r = halves[j]
+            if (d > END_SCAN * r + margin) break
+            if (ends) {
+                val lon = (xs[j] - rx) * -ny + (ys[j] - ry) * nx
+                if (r > abs(lon)) half = max(half, abs((xs[j] - rx) * nx + (ys[j] - ry) * ny) + sqrt(r * r - lon * lon))
+            } else if (r > abs(d)) {
+                half = max(half, sqrt(r * r - d * d))
+            }
+            j--
+        }
+        out[4] = half + margin
         return lo
     }
 
@@ -149,9 +205,12 @@ object BrushMix {
     /**
      * The colors a saved stroke picked up, as the picture laid inside its outline, every number
      * times [unit]; null when it kept none or they cannot be read. [xs], [ys] and [halves] are
-     * the stroke's points and half widths in points.
+     * the stroke's points and half widths in points. [marks], when given, takes how many corners
+     * the picture holds after each row.
      */
-    fun meshOf(s: Stroke, xs: FloatArray, ys: FloatArray, halves: FloatArray, unit: Float, ptPerDp: Float): MixMesh? {
+    fun meshOf(
+        s: Stroke, xs: FloatArray, ys: FloatArray, halves: FloatArray, unit: Float, ptPerDp: Float, marks: IntArray? = null,
+    ): MixMesh? {
         if (!s.hasMix()) return null
         val n = xs.size
         if (n < 2) return null
@@ -174,23 +233,188 @@ object BrushMix {
         } catch (e: Exception) {
             return null
         }
+        // A stroke that holds only parts of itself has its picture laid part by part (item 677).
+        if (TexturedInk.hasParts(s, n)) return meshOfParts(s, xs, ys, halves, lanes, rows, unit, ptPerDp, marks)
         val arcs = arcsOf(xs, ys, n)
         val margin = MARGIN_DP * ptPerDp
+        val zone = zoneOf(s.width, BrushInk.taperLength(s.width, BrushInk.stepOf(s)))
         val builder = MixMeshBuilder(unit)
         val where = FloatArray(9)
         val cols = IntArray(LANES)
         var at = record.start
         for (r in 0 until rows) {
             if (r > 0) at += record.getStep(r - 1)
-            place(xs, ys, arcs, halves, n, at / 100f, margin, where)
+            place(xs, ys, arcs, halves, n, at / 100f, margin, where, arcs[n - 1], zone)
             val o = r * LANES * 3
             for (k in 0 until LANES) {
                 cols[k] = (0xFF shl 24) or ((lanes[o + k * 3].toInt() and 0xFF) shl 16) or
                     ((lanes[o + k * 3 + 1].toInt() and 0xFF) shl 8) or (lanes[o + k * 3 + 2].toInt() and 0xFF)
             }
             builder.row(where[0], where[1], where[2], where[3], where[4], cols, 0)
+            if (marks != null && r < marks.size) marks[r] = builder.corners
         }
         return builder.mesh()
+    }
+
+    /**
+     * The picture of a stroke that holds only parts of itself (item 677), from its rows' colors
+     * [lanes], [rows] of them. Each part's rows are placed from the part's own points and the
+     * points kept just before and after it, which carry no ink ([partsOf]), so every row lies
+     * and reaches as it did in the whole stroke. No colors join one part to the next. A part
+     * that does not hold the stroke's first row keeps one row more at its start: that row only
+     * gives the turn into the next, and colors are laid from the next row on. Null when the
+     * parts' rows do not add up to the record's.
+     */
+    private fun meshOfParts(
+        s: Stroke, xs: FloatArray, ys: FloatArray, halves: FloatArray, lanes: ByteArray, rows: Int, unit: Float, ptPerDp: Float,
+        marks: IntArray?,
+    ): MixMesh? {
+        val parts = partsOf(s, xs, ys, halves) ?: return null
+        val record = s.mix
+        val margin = MARGIN_DP * ptPerDp
+        // The whole stroke's length: a stroke that holds parts keeps it; one laid as a single part is as long as its points.
+        val total = if (s.length > 0f && TexturedInk.hasParts(s, xs.size)) s.length else parts[0].arcs[parts[0].arcs.size - 1]
+        val zone = zoneOf(s.width, BrushInk.taperLength(s.width, BrushInk.stepOf(s)))
+        val builder = MixMeshBuilder(unit)
+        val where = FloatArray(9)
+        val cols = IntArray(LANES)
+        for (p in parts) {
+            if (p.rows > 0 && p.xs.size >= 2) {
+                builder.apart()
+                var at = p.rowAt
+                for (r in 0 until p.rows) {
+                    if (r > 0) at += record.getStep(p.row + r - 1)
+                    place(p.xs, p.ys, p.arcs, p.halves, p.xs.size, at / 100f, margin, where, total, zone)
+                    val o = (p.row + r) * LANES * 3
+                    for (k in 0 until LANES) {
+                        cols[k] = (0xFF shl 24) or ((lanes[o + k * 3].toInt() and 0xFF) shl 16) or
+                            ((lanes[o + k * 3 + 1].toInt() and 0xFF) shl 8) or (lanes[o + k * 3 + 2].toInt() and 0xFF)
+                    }
+                    if (r == 1 && !p.rowStart) {
+                        builder.lead(where[0], where[1], where[2], where[3], where[4], cols, 0)
+                    } else {
+                        builder.row(where[0], where[1], where[2], where[3], where[4], cols, 0)
+                    }
+                    if (marks != null && p.row + r < marks.size) marks[p.row + r] = builder.corners
+                }
+            } else if (marks != null) {
+                for (r in 0 until p.rows) if (p.row + r < marks.size) marks[p.row + r] = builder.corners
+            }
+        }
+        return builder.mesh()
+    }
+
+    /**
+     * A stroke with picked up colors as the parts its rows are placed from (item 677): one for
+     * each part it holds, or one for the whole of a stroke that holds no parts. Null when the
+     * parts' rows do not add up to the record's. [xs], [ys] and [halves] are the stroke's points
+     * and half widths.
+     */
+    fun partsOf(s: Stroke, xs: FloatArray, ys: FloatArray, halves: FloatArray): List<MixPart>? {
+        if (!s.hasMix()) return null
+        val n = xs.size
+        val rows = s.mix.stepCount + 1
+        // The stroke's points as they are saved, so the points beside a part are found exactly.
+        val ix = IntArray(n)
+        val iy = IntArray(n)
+        var x = 0
+        var y = 0
+        for (i in 0 until n) {
+            x += s.getDx(i)
+            y += s.getDy(i)
+            ix[i] = x
+            iy[i] = y
+        }
+        if (!TexturedInk.hasParts(s, n)) {
+            return listOf(MixPart(ix, iy, xs, ys, arcsOf(xs, ys, n), halves, 0, n, 0, rows, s.mix.start, true))
+        }
+        var sum = 0L
+        for (p in s.partsList) sum += p.rows
+        if (sum != rows.toLong() || s.length <= 0f) return null
+        val taper = BrushInk.taperLength(s.width, BrushInk.stepOf(s))
+        val out = ArrayList<MixPart>(s.partsCount)
+        var from = 0
+        var row = 0
+        for (p in s.partsList) {
+            val before = min(p.beforeDxCount, p.beforeDyCount)
+            val after = min(p.afterDxCount, p.afterDyCount)
+            val m = before + p.points + after
+            val qx = IntArray(m)
+            val qy = IntArray(m)
+            var bx = ix[from]
+            var by = iy[from]
+            for (j in 0 until before) {
+                bx += p.getBeforeDx(j)
+                by += p.getBeforeDy(j)
+                qx[j] = bx
+                qy[j] = by
+            }
+            for (j in 0 until p.points) {
+                qx[before + j] = ix[from + j]
+                qy[before + j] = iy[from + j]
+            }
+            var ax = ix[from + p.points - 1]
+            var ay = iy[from + p.points - 1]
+            for (j in 0 until after) {
+                ax += p.getAfterDx(j)
+                ay += p.getAfterDy(j)
+                qx[before + p.points + j] = ax
+                qy[before + p.points + j] = ay
+            }
+            val px = FloatArray(m) { qx[it] / 100f }
+            val py = FloatArray(m) { qy[it] / 100f }
+            // How far along the whole stroke each of them is, added up as the whole stroke
+            // added it, and half the ink's width there.
+            val arcs = FloatArray(m)
+            val hv = FloatArray(m)
+            var l = if (before > 0) p.beforeWalked else if (p.first) 0f else p.walked
+            for (j in 0 until m) {
+                if (j > 0) l += hypot(px[j] - px[j - 1], py[j] - py[j - 1])
+                arcs[j] = l
+                hv[j] = BrushInk.halfAt(l, s.length, taper, s.width)
+            }
+            out.add(MixPart(qx, qy, px, py, arcs, hv, before, p.points, row, p.rows, p.rowAt, p.rowStart))
+            from += p.points
+            row += p.rows
+        }
+        return out
+    }
+
+    /** A record's rows of colors, three bytes a strip, or null when they cannot be read. */
+    fun lanesOf(record: BrushMixRecord): ByteArray? {
+        val rows = record.stepCount + 1
+        if (rows < 2 || rows > MAX_ROWS) return null
+        return try {
+            val out = ByteArray(rows * LANES * 3)
+            val inf = Inflater()
+            inf.setInput(record.lanes.toByteArray())
+            var off = 0
+            while (off < out.size && !inf.finished()) {
+                val got = inf.inflate(out, off, out.size - off)
+                if (got <= 0) break
+                off += got
+            }
+            inf.end()
+            if (off == out.size) out else null
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** Rows of colors, three bytes a strip, packed as a record keeps them. */
+    fun packed(raw: ByteArray): ByteString {
+        val d = Deflater(Deflater.BEST_SPEED)
+        d.setInput(raw)
+        d.finish()
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(4096)
+        while (!d.finished()) {
+            val got = d.deflate(buf)
+            if (got <= 0 && d.needsInput()) break
+            out.write(buf, 0, got)
+        }
+        d.end()
+        return ByteString.copyFrom(out.toByteArray())
     }
 
     /** The paint the picture is drawn with: the colors are the picture's own. One for each thread. */
@@ -221,6 +445,19 @@ object BrushMix {
         return s
     }
 }
+
+/**
+ * One part of a stroke with picked up colors, as its rows are placed (item 677): its points in
+ * 1/100 point ([ix], [iy]) and in points ([xs], [ys]), the first [before] of them and those
+ * after its [points] own only placing rows; how far along the whole stroke each is ([arcs]) and
+ * half the ink's width there ([halves]); its first row among the record's ([row]), how many are
+ * its own ([rows]), where the first lies ([rowAt]), and whether that is the whole stroke's
+ * first row ([rowStart]).
+ */
+class MixPart(
+    val ix: IntArray, val iy: IntArray, val xs: FloatArray, val ys: FloatArray, val arcs: FloatArray, val halves: FloatArray,
+    val before: Int, val points: Int, val row: Int, val rows: Int, val rowAt: Int, val rowStart: Boolean,
+)
 
 /**
  * The picked up colors as a picture: bands of triangles from row to row, each corner with its
@@ -316,6 +553,33 @@ class MixMeshBuilder(private val unit: Float) {
         pny = from.pny
         ph = from.ph
         from.pcol.copyInto(pcol)
+    }
+
+    /** How many corners the picture holds so far. */
+    val corners: Int get() = count
+
+    /** The next row starts anew: no band joins it to the row before. */
+    fun apart() {
+        has = false
+    }
+
+    /**
+     * A row that only gives the turn into the next one: it is taken as [row] takes it, reach
+     * and all, but no colors are laid up to it.
+     */
+    fun lead(x: Float, y: Float, nx: Float, ny: Float, reach: Float, cols: IntArray, off: Int) {
+        var h = reach
+        if (has) {
+            val turn = atan2(pnx * ny - pny * nx, pnx * nx + pny * ny)
+            h = reach * (1f + min(TURN_REACH, TURN_REACH_RATE * abs(turn)))
+        }
+        has = true
+        px = x
+        py = y
+        pnx = nx
+        pny = ny
+        ph = h
+        System.arraycopy(cols, off, pcol, 0, BrushMix.LANES)
     }
 
     /** The next row: its middle, the direction across, half its reach, and its 16 colors from [cols] at [off]. */
@@ -533,6 +797,8 @@ class BrushMixer(
     private val ext = BrushMix.EXT_DP * ptPerDp
     private val stepMin = BrushMix.STEP_MIN_DP * ptPerDp
     private val rowGap = BrushMix.ROW_GAP_DP * ptPerDp
+    private val zone = BrushMix.zoneOf(width, taper)
+    private val endScan = BrushMix.END_SCAN * width / 2f + margin
 
     // The last settled row: where it is, the brush's paint there, half the strips' reach there
     // and the point just before it.
@@ -651,9 +917,11 @@ class BrushMixer(
         var beforeNx = ckNx
         var beforeNy = ckNy
         while (true) {
-            val lo = BrushMix.place(xs, ys, arcs, halves, n, at, margin, where)
+            val lo = BrushMix.place(xs, ys, arcs, halves, n, at, margin, where, total, zone)
             val hi = min(n - 1, lo + 1)
-            if (settling && !(last || (shaped && hi + 2 <= n - 1 && arcs[hi] <= total - taper))) {
+            // A row settles only once it is clear of the end's taper and of the stretch where a
+            // row is measured as an end's row, so it is laid as the saved stroke will lay it.
+            if (settling && !(last || (shaped && hi + 2 <= n - 1 && arcs[hi] <= total - zone - endScan))) {
                 settling = false
                 tail.carryOn(settledMesh)
             }
@@ -671,7 +939,7 @@ class BrushMixer(
                 colors()
                 for (j in 0 until turnRows) {
                     val between = snap(beforeAt + (at - beforeAt) * (j + 1) / (turnRows + 1))
-                    BrushMix.place(xs, ys, arcs, halves, n, between, margin, where)
+                    BrushMix.place(xs, ys, arcs, halves, n, between, margin, where, total, zone)
                     turnAt[j] = between
                     for (q in 0 until 5) turn[j * 5 + q] = where[q]
                 }

@@ -17,13 +17,20 @@ object NoteFormat {
     const val FORMAT_VERSION = 1
 
     /** The highest minReaderVersion this app can edit (section 10 rule 3). */
-    const val SUPPORTED_VERSION = 2
+    const val SUPPORTED_VERSION = 3
 
     /**
      * The minReaderVersion of a note that holds a Paintbrush stroke cut down to its parts
      * (item 661): a version before it would draw such a stroke as one whole line.
      */
     const val PARTS_VERSION = 2
+
+    /**
+     * The minReaderVersion of a note that holds a Smooth Paintbrush stroke with picked up
+     * colors cut down to its parts (item 678): a version before it would lay such a stroke's
+     * colors as one run.
+     */
+    const val MIXED_PARTS_VERSION = 3
 
     const val MIMETYPE_ENTRY = "mimetype"
     const val MANIFEST_ENTRY = "manifest.json"

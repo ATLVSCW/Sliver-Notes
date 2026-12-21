@@ -89,7 +89,8 @@ object ExportRun {
      *
      * Markdown file ([markdown], item 60, item 614): the same typed text, with bold and italic
      * written as Markdown marks, lists as Markdown lists ("-", "1.", "- [ ]", "- [x]") and
-     * paragraphs kept apart by an empty line, as Markdown needs. Font, size and color are left
+     * the same empty lines as the note, no more. Where two written lines touch, the first ends in
+     * two spaces, so a Markdown reader keeps them as two lines. Font, size and color are left
      * out. The app has no heading style, so nothing is written as a heading.
      */
     suspend fun typedText(
@@ -100,6 +101,9 @@ object ExportRun {
     ): String {
         val pages = session.pages.filter { pageIds == null || it.id in pageIds }
         val out = StringBuilder()
+        // The line before, for Markdown: nothing written on it, or a list line.
+        var lastBlank = true
+        var lastList = false
         for ((i, info) in pages.withIndex()) {
             progress(i + 1, pages.size)
             val page = InkPages.page(session.inkKey, info.id) ?: session.readPage(info.id) ?: continue
@@ -112,18 +116,21 @@ object ExportRun {
                     val words = if (markdown) markdownWords(para.runsList) else para.runsList.joinToString("") { it.text }.replace("\r", "")
                     val joins = p == 0 && block.flows && block.mid && out.isNotEmpty()
                     // A new typed box starts after an empty line; one that goes on from the page before
-                    // starts on the next line, as its next paragraph. In Markdown, every paragraph
-                    // but a list line that follows another one needs the empty line.
-                    val listLine = para.list != LK.NONE
-                    val afterList = listLine && p > 0 && block.paragraphsList[p - 1].list != LK.NONE
+                    // starts on the next line, as its next paragraph.
+                    val newBox = p == 0 && !block.flows
+                    val listLine = para.list != LK.NONE || (markdown && TYPED_LIST.containsMatchIn(words))
+                    val blank = para.list == LK.NONE && words.isBlank()
+                    // In Markdown, two written lines that touch would run together.
+                    val touches = markdown && !joins && !newBox && !lastBlank && !blank
                     if (!joins && out.isNotEmpty()) {
-                        out.append(
-                            when {
-                                markdown && !afterList -> "\n\n"
-                                p == 0 && !block.flows -> "\n\n"
-                                else -> "\n"
-                            },
-                        )
+                        if (touches && !(listLine && lastList)) out.append("  ")
+                        out.append(if (newBox) "\n\n" else "\n")
+                    }
+                    if (!joins) {
+                        lastBlank = blank
+                        lastList = listLine
+                    } else if (!blank) {
+                        lastBlank = false
                     }
                     val level = para.indent.coerceIn(0, counts.size - 1)
                     if (para.list != LK.NUMBER) {
@@ -142,7 +149,8 @@ object ExportRun {
                         LK.CHECKBOX -> out.append(
                             if (markdown) (if (para.checked) "- [x] " else "- [ ] ") else (if (para.checked) "[x] " else "[ ] "),
                         )
-                        else -> {}
+                        // A line of only "-" or "=" right under words would make them a heading.
+                        else -> if (touches && UNDERLINE.matches(words)) out.append("\\")
                     }
                     out.append(words)
                 }
@@ -152,27 +160,39 @@ object ExportRun {
         return out.toString()
     }
 
+    /** A typed line that Markdown reads as a list line. */
+    private val TYPED_LIST = Regex("^\\s*(?:[-+]|\\d+[.)])\\s")
+
+    /** A typed line that Markdown reads as the underline of a heading. */
+    private val UNDERLINE = Regex("\\s*(?:-+|=+)\\s*")
+
+    /** What can stand before a "#" or ">" that Markdown still reads as the start of a line. */
+    private val LINE_START = Regex("\\s*(?:(?:[-+*]|\\d+[.)])\\s+)*")
+
     /**
      * A paragraph's words for a Markdown file: Markdown's own marks in the words are kept as
-     * words (a "\\" in front), and bold and italic stretches get "**" and "*" around them, with
-     * any spaces at their ends kept outside the marks so Markdown reads them.
+     * words (a "\\" in front, only where Markdown would read the mark as one), and bold and
+     * italic stretches get "**" and "*" around them, with any spaces at their ends kept outside
+     * the marks so Markdown reads them.
      */
     private fun markdownWords(runs: List<com.atlvscw.slivernotes.proto.Run>): String {
         // Runs next to each other with the same bold and italic are one stretch.
         val stretches = ArrayList<Pair<String, String>>()
         for (run in runs) {
             val mark = (if (run.bold) "**" else "") + (if (run.italic) "*" else "")
+            val text = run.text.replace("\r", "")
             val last = stretches.lastOrNull()
             if (last != null && last.second == mark) {
-                stretches[stretches.size - 1] = (last.first + run.text) to mark
+                stretches[stretches.size - 1] = (last.first + text) to mark
             } else {
-                stretches.add(run.text to mark)
+                stretches.add(text to mark)
             }
         }
         val out = StringBuilder()
+        var before = ""
         for ((text, mark) in stretches) {
-            val raw = text.replace("\r", "")
-            val safe = raw.replace(Regex("([\\\\`*_\\[\\]#<>])"), "\\\\$1")
+            val safe = markdownSafe(text, before)
+            before = (before + text).substringAfterLast('\n')
             val core = safe.trim()
             if (mark.isEmpty() || core.isEmpty()) {
                 out.append(safe)
@@ -183,6 +203,46 @@ object ExportRun {
             out.append(lead).append(mark).append(core).append(mark.reversed()).append(trail)
         }
         return out.toString()
+    }
+
+    /** [text] with a "\\" before each mark Markdown would act on; [before] is the line so far. */
+    private fun markdownSafe(text: String, before: String): String {
+        val out = StringBuilder(text.length + 8)
+        // Past the last "](", "][" or "]:", a "[" cannot start a link.
+        val lastLink = maxOf(text.lastIndexOf("]("), text.lastIndexOf("]["), text.lastIndexOf("]:"))
+        for ((i, c) in text.withIndex()) {
+            val prev = text.getOrNull(i - 1)
+            val next = text.getOrNull(i + 1)
+            val escape = when (c) {
+                '`' -> true
+                '\\' -> next == null || (next.code in 33..126 && !next.isLetterOrDigit())
+                '*' -> prev == null || next == null || !prev.isWhitespace() || !next.isWhitespace() || lineStarts(text, i, before)
+                '_' -> prev == null || next == null ||
+                    !((prev.isLetterOrDigit() && next.isLetterOrDigit()) || (prev.isWhitespace() && next.isWhitespace())) ||
+                    lineStarts(text, i, before)
+                '[' -> {
+                    val end = text.indexOf(']', i)
+                    end < 0 || i < lastLink || end == text.length - 1 && before.isNotEmpty() ||
+                        next == '[' || next == '^' || text.substring(i + 1, end).let { it == " " || it == "x" || it == "X" }
+                }
+                '<' -> next == null || next.isLetter() || next == '/' || next == '!' || next == '?'
+                // "#1" is words; only "#" and a space make a heading.
+                '#' -> lineStarts(text, i, before) && (text.substring(i).trimStart('#').firstOrNull()?.isWhitespace() ?: true)
+                '>' -> lineStarts(text, i, before)
+                else -> false
+            }
+            if (escape) out.append('\\')
+            out.append(c)
+        }
+        return out.toString()
+    }
+
+    /** Whether [text]'s letter at [i] is the first on its line, or the first after a list mark. */
+    private fun lineStarts(text: String, i: Int, before: String): Boolean {
+        val from = text.lastIndexOf('\n', i - 1) + 1
+        if (i - from > 24) return false
+        val line = text.substring(from, i)
+        return LINE_START.matches(if (from == 0) before + line else line)
     }
 
     /** Copies [made] into the one file Android's save screen made ([to]). */
