@@ -219,8 +219,8 @@ internal fun PullZone(ready: Boolean, height: Dp, top: Dp, show: Boolean = true)
 
 /**
  * Horizontal (item 93; the designer: pull pages there too): the same hint turned on its side,
- * its own copy so the upright one never changes. It sits to the right of the last page, in the
- * middle from top to bottom, with a circled left-arrow; [length] is its area's width and [start]
+ * its own copy so the upright one never changes. It sits past the last page, at the screen's
+ * right edge when the pages do not fill the screen, in the middle from top to bottom, with a circled left-arrow; [length] is its area's width and [start]
  * how far in from the left of that area the icon starts.
  */
 @Composable

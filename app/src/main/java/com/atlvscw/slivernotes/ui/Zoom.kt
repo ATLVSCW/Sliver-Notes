@@ -491,6 +491,12 @@ internal fun Modifier.pinchZoom(
      * (read mode and a read-only note, where the pen never draws; the designer, item 516).
      */
     penPans: () -> Boolean = { false },
+    /**
+     * Typing is on (the designer): a drag moves the pages straight along the scroll or straight
+     * across it, whichever way it set off, at any zoom, and never both at once. A pinch that
+     * zooms still moves them freely.
+     */
+    straight: () -> Boolean = { false },
     onSettled: (snap: Boolean) -> Unit,
 ): Modifier = pointerInput(state, list) {
     val slop = viewConfiguration.touchSlop
@@ -528,6 +534,8 @@ internal fun Modifier.pinchZoom(
         var lastY = 0f
         var travel = 0f
         var owned = false
+        // Typing is on and two fingers set off across the scroll: they do not scroll the pages.
+        var crossOnly = false
         val tracker = VelocityTracker()
         /** The two fingers are no longer both down: pages they only scrolled coast on. */
         fun pairEnded() {
@@ -588,7 +596,7 @@ internal fun Modifier.pinchZoom(
                 // Only before the pull has begun: once it has, it keeps the whole touch (the designer, Build
                 // 332: the list took the touch as soon as the finger drifted up or down, so the
                 // pull stopped and moved the page only a little each time).
-                if (!panning && state.zoom <= 1f && lastChange?.isConsumed == true) sideOff = true
+                if (!panning && (state.zoom <= 1f || straight()) && lastChange?.isConsumed == true) sideOff = true
                 // A picture or a sticky has this finger: the pages stay where they are, also
                 // when the pull had already begun (its first move can come before theirs).
                 if (f.id == first.id && taken(first.uptimeMillis)) sideOff = true
@@ -604,12 +612,13 @@ internal fun Modifier.pinchZoom(
                     if (abs(moved) > slop) {
                         // At 100% and below, only a finger that sets off across the scroll moves
                         // the pages that way, so scrolling never wobbles them.
-                        if (state.zoom <= 1f && abs(mainMoved) >= abs(moved)) sideOff = true else panning = true
+                        if ((state.zoom <= 1f || straight()) && abs(mainMoved) >= abs(moved)) sideOff = true else panning = true
                     }
                     continue
                 }
                 // At 100% and below the pull has the touch to itself: the list does not scroll it.
-                if (state.zoom <= 1f) f.consume()
+                // With typing on, so it does at any zoom.
+                if (state.zoom <= 1f || straight()) f.consume()
                 state.panBy(dx)
                 continue
             }
@@ -633,6 +642,7 @@ internal fun Modifier.pinchZoom(
                 panning = false
                 sideOff = false
                 travel = 0f
+                crossOnly = false
                 tracker.resetTracking()
                 owned = own
                 continue
@@ -644,7 +654,7 @@ internal fun Modifier.pinchZoom(
             lastX = crossNow
             val dy = mainNow - lastY
             lastY = mainNow
-            if (own) {
+            if (own && !(crossOnly && !zooming)) {
                 // The pages follow the fingers up and down, one to one on the screen.
                 state.dragBy(list, -dy / state.zoom)
                 travel += dy
@@ -674,7 +684,10 @@ internal fun Modifier.pinchZoom(
                 } else if (abs(moved) > slop && !sideOff) {
                     // At 100% and below, two fingers that set off along the scroll never move
                     // the pages across it, so scrolling never wobbles them.
-                    if (state.zoom <= 1f && abs(travel) >= abs(moved)) sideOff = true else panning = true
+                    if ((state.zoom <= 1f || straight()) && abs(travel) >= abs(moved)) sideOff = true else {
+                        panning = true
+                        crossOnly = straight()
+                    }
                 }
             } else {
                 state.panBy(dx, room = !zooming)

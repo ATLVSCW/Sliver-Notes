@@ -41,6 +41,17 @@ internal object PageAxis {
     var ime: androidx.compose.foundation.layout.WindowInsets? = null
     var bars: androidx.compose.foundation.layout.WindowInsets? = null
 
+    /**
+     * Horizontal, zoomed in: moves the pages up (less than 0) or down by so many screen pixels,
+     * as far as the zoom's own pan goes, and says how far they went (set by the note screen).
+     * Typing uses it so the cursor's line is brought onto the screen.
+     */
+    var pan: ((Float) -> Float)? = null
+
+    /** Where the pages' area starts and ends on the screen, from the top, in pixels; 0 when not known. */
+    var areaTop = 0f
+    var areaBottom = 0f
+
     /** Horizontal typing is flipping to another page: the cursor's own sideways follow waits. */
     var flipping = false
 

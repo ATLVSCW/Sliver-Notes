@@ -2639,6 +2639,10 @@ private fun Pages(
     LaunchedEffect(imeBottom, horizontal) { if (imeBottom == 0 || !horizontal) PageAxis.lift = 0f }
     // The picture menus sit over the zoomed pages at full size (the designer).
     SideEffect { pictures?.zoomNow = { zoom.zoom } }
+    // Horizontal typing moves the zoomed pages up and down to keep the cursor's line showing.
+    SideEffect {
+        PageAxis.pan = if (horizontal) { d -> val before = zoom.panY; zoom.panBy(d, room = false); zoom.panY - before } else null
+    }
     SideEffect { lasso?.zoomNow = { zoom.zoom } }
     // The live stroke's layer knows the zoom and where the pages' left edge is; a change of
     // either takes what is left on it off, as moving the pages does.
@@ -2656,6 +2660,10 @@ private fun Pages(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
+            .onGloballyPositioned {
+                PageAxis.areaTop = it.positionInRoot().y
+                PageAxis.areaBottom = PageAxis.areaTop + it.size.height
+            }
             .clipToBounds()
             .pinchZoom(
                 zoom, zoomList, latestLocked, latestFingerDraws,
@@ -2665,6 +2673,8 @@ private fun Pages(
                 // Read mode or a read-only note: the pen pulls the pages any way (item 516). So it
                 // does with no tool picked, where the pen writes nothing either (item 550).
                 penPans = { !latestCanAddPage.value || (!latestSetup.value.holdsPen && !latestTypeOn.value) },
+                // Typing is on: a drag moves the pages one way at a time.
+                straight = { latestTypeOn.value },
             ) { snap ->
                 zoomScope.launch {
                     if (snap) zoom.glideTo(1f)
@@ -2774,8 +2784,8 @@ private fun Pages(
             val index = session.pages.indexOfFirst { it.id == id }
             // Horizontal (the designer, from a test of the speed): typing that goes
             // on to another page flips to it by itself, a slide quick but plain to see, the page
-            // landing in the middle at 90 to 100% zoom, while the lifted page drops back so the
-            // new page's top shows. The keyboard stays up. A page already whole on the screen
+            // landing in the middle at the zoom it has (the designer: typing never changes the
+            // zoom), while the lifted page drops back so the new page's top shows. The keyboard stays up. A page already whole on the screen
             // (two pages showing on its side) is left where it is.
             if (index >= 0 && horizontal) {
                 // Where the page's left edge is in the list now, or null when it is before every page showing.
@@ -2793,16 +2803,15 @@ private fun Pages(
                 // The page whose middle is on the screen is the one being looked at already
                 // (typing on, or two pages showing): nothing moves. Asked on every letter typed.
                 val first = leftOf()
-                if (first != null && first + w / 2f >= 0f && first + w / 2f <= viewNow()) {
+                // Zoomed in, a page is wider than the screen: with any of it showing, the
+                // cursor's own follow brings its line on, and a flip would only pull against it.
+                val wide = first != null && w > viewNow() && first < viewNow() && first + w > 0f
+                if (wide || (first != null && first + w / 2f >= 0f && first + w / 2f <= viewNow())) {
                     onFollowed()
                     return@LaunchedEffect
                 }
                 PageAxis.flipping = true
                 try {
-                    if (zoom.zoom < 0.9f || zoom.zoom > 1f) {
-                        zoom.glideTo(1f)
-                        session.setZoom(zoom.zoom)
-                    }
                     val at = leftOf()
                     if (at == null) {
                         listState.scrollToItem(index)
@@ -3066,7 +3075,9 @@ private fun Pages(
         // The full pull: the pages stop there, and only there is the hint violet.
         // Along the scroll: the area's height, or Horizontal its width (item 93; the designer: pull pages too).
         val areaAlong = if (horizontal) constraints.maxWidth else constraints.maxHeight
-        val fullPullPx = areaAlong * PullToAdd.FULL_PULL
+        // Horizontal (the designer): by the area's shorter side, whatever the zoom, so the pull is not
+        // too far with the tablet held upright.
+        val fullPullPx = if (horizontal) minOf(constraints.maxWidth, constraints.maxHeight) * PullToAdd.FULL_PULL / zoom.zoom.coerceAtLeast(0.01f) else areaAlong * PullToAdd.FULL_PULL
         // A note shorter than the screen leaves room under its last page; the hint's area takes
         // that room too, so the pages can always be pulled up by the full pull.
         val restShownPx = run {
@@ -3277,7 +3288,11 @@ private fun Pages(
                             }
                         }
                         if (canAddPage) item(key = PullToAdd.KEY) {
-                            PullZoneAcross(hintReady, pullHeight, hintTop, show = pull.touching || pull.settling || pull.adding)
+                            // The hint keeps to the screen's right edge (the designer): in a note too
+                            // short to fill the screen it starts past the room left beside the last
+                            // page, not right next to that page, and comes in from the edge as the
+                            // pages are pulled.
+                            PullZoneAcross(hintReady, pullHeight, hintTop + with(density) { restShownPx.toDp() }, show = pull.touching || pull.settling || pull.adding)
                         }
                     }
                 } else LazyColumn(

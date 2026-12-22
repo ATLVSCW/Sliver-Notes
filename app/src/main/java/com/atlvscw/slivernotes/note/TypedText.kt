@@ -1217,6 +1217,29 @@ object TypedText {
         return layout.getOffsetForHorizontal(line, (x - f.x) * K).coerceIn(0, layout.text.length)
     }
 
+    /**
+     * A tap at ([x], [y]) in page points on the far half of the last letter of a line that wraps
+     * on, or past it: the place after that letter, where the line ends (the next line starts at
+     * that very place). -1 for a tap anywhere else, and on a line that ends in a space or Enter.
+     */
+    fun lineEndAt(item: Item, x: Float, y: Float, on: On): Int = try {
+        val f = frameOf(item, on)
+        val layout = layoutOf(item, on)
+        val text = layout.text
+        val line = layout.getLineForVertical(((y - f.y) * K).toInt())
+        val end = layout.getLineEnd(line)
+        if (line >= layout.lineCount - 1 || end <= layout.getLineStart(line) || end > text.length ||
+            text[end - 1].isWhitespace() || layout.getParagraphDirection(line) != android.text.Layout.DIR_LEFT_TO_RIGHT
+        ) {
+            -1
+        } else {
+            val middle = (layout.getPrimaryHorizontal(end - 1) + layout.getLineRight(line)) / 2f
+            if ((x - f.x) * K > middle) end else -1
+        }
+    } catch (e: RuntimeException) {
+        -1
+    }
+
     private fun runOf(text: String, look: Style): Run = Run.newBuilder()
         .setText(text)
         .setFont(look.font)

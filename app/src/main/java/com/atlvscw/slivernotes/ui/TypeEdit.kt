@@ -248,6 +248,20 @@ class TypeEdit(val session: NoteSession) {
             internal set
 
         /**
+         * A tap at the end of a page's last line: the page (its number in [pieces]) the cursor
+         * is kept on, though the next page's words start at that very place; -1 when none.
+         */
+        var endHold by mutableIntStateOf(-1)
+            internal set
+
+        /**
+         * A tap after the last letter of a line that wraps on: the place in the words the cursor
+         * is shown at the end of that line for, though the next line starts there; -1 when none.
+         */
+        var lineHold by mutableIntStateOf(-1)
+            internal set
+
+        /**
          * Bold, italic, underline and strikethrough picked on the bar with only the cursor: the
          * next letters take them, until the cursor is moved. Null: the next letters follow the
          * letters at the cursor.
@@ -322,6 +336,9 @@ class TypeEdit(val session: NoteSession) {
      */
     fun pieceAt(a: Active, at: Int): Int {
         val pieces = a.pieces
+        // The cursor was tapped onto the end of a page's last line: it is on that page.
+        val held = pieces.getOrNull(a.endHold)
+        if (held != null && !held.spare && held.end == at) return a.endHold
         var found = 0
         for (i in pieces.indices) {
             val p = pieces[i]
@@ -330,6 +347,14 @@ class TypeEdit(val session: NoteSession) {
         }
         return found
     }
+
+    /**
+     * The cursor's bar at the place [local] of [item], [a]'s words on one page: at the end of
+     * its line when the cursor was tapped there ([Active.lineHold]), else where the place is.
+     */
+    internal fun caretBar(a: Active, item: Item, local: Int, on: TypedText.On): FloatArray? =
+        if (a.lineHold >= 0 && a.selStart == a.selEnd && a.lineHold == a.selEnd) TypedText.endBar(item, local, on)
+        else TypedText.cursorBar(item, local, on)
 
     /** [a]'s words on its page number [index] as typed now, as an item; null when that page shows none. */
     internal fun liveItem(a: Active, index: Int): Item? {
@@ -535,12 +560,21 @@ class TypeEdit(val session: NoteSession) {
                     }
                     val piece = now.pieces.getOrNull(index)
                     val item = liveItem(now, index)
+                    // After the last letter of a line that wraps on: the cursor stays on that line.
+                    val lineEnd = if (piece != null && item != null) TypedText.lineEndAt(item, x, y, seg.on) else -1
                     val at = when {
                         piece == null -> now.text.length
                         item == null -> piece.start
+                        lineEnd >= 0 -> piece.start + lineEnd
                         else -> piece.start + cursorFor(item, x, y, seg.on)
                     }
-                    now.jump = Jump(at.coerceIn(0, now.text.length))
+                    val to = at.coerceIn(0, now.text.length)
+                    now.lineHold = if (lineEnd >= 0) to else -1
+                    // The end of this page's last line is also where the next page's words
+                    // start: the cursor stays on the page that was tapped.
+                    now.endHold = -1
+                    if (piece != null && to == piece.end && pieceAt(now, to) != index) now.endHold = index
+                    now.jump = Jump(to)
                     return
                 }
             }
@@ -551,6 +585,18 @@ class TypeEdit(val session: NoteSession) {
         val on = TypedText.On(pageW, pageH, session.pageSetup)
         val target = pick(list, x, y, on)
         val a = begin(pageId, target, x, y, on)
+        // After the last letter of a line that wraps on: the cursor stays on that line.
+        if (target != null) {
+            val lineEnd = TypedText.lineEndAt(target, x, y, on)
+            // (Counted from where the cursor was put, in case words came before the block's own.)
+            val to = a.selEnd - cursorFor(target, x, y, on) + lineEnd
+            if (lineEnd >= 0 && to in 0..a.text.length) {
+                a.selStart = to
+                a.selEnd = to
+                a.lineHold = to
+                a.jump = Jump(to)
+            }
+        }
         // A checklist box in the block typing starts in: its tick turns over as well.
         if (target != null) {
             val index = a.segs.indexOfFirst { it.pageId == pageId }
@@ -835,7 +881,9 @@ class TypeEdit(val session: NoteSession) {
         val piece = a.pieces.getOrNull(index) ?: return false
         val seg = a.segs.getOrNull(index) ?: return false
         val item = liveItem(a, index)
-        val local = (caret - piece.start).coerceIn(0, piece.rich.text.length)
+        var local = (caret - piece.start).coerceIn(0, piece.rich.text.length)
+        // The cursor is shown at the end of its line: Up and Down go from that line.
+        if (a.lineHold == caret && a.selStart == a.selEnd && local > 0) local--
         val x = when {
             columnAt == caret -> column
             item != null -> TypedText.columnOf(item, local, seg.on)
@@ -1048,6 +1096,7 @@ class TypeEdit(val session: NoteSession) {
             val bar = when {
                 item == null -> TypedText.emptyBar(piece.rich.end)
                 kind == HandleSpot.END -> TypedText.endBar(item, local, seg.on)
+                kind == HandleSpot.CURSOR -> caretBar(a, item, local, seg.on)
                 else -> TypedText.cursorBar(item, local, seg.on)
             } ?: return
             out.add(HandleSpot(kind, frame.x + bar[0], frame.y + bar[2], frame.y + (bar[1] + bar[2]) / 2f))
@@ -1132,7 +1181,7 @@ class TypeEdit(val session: NoteSession) {
         val piece = a.pieces.getOrNull(index) ?: return false
         val item = liveItem(a, index)
         val local = (a.selEnd - piece.start).coerceIn(0, piece.rich.text.length)
-        val bar = (if (item != null) TypedText.cursorBar(item, local, seg.on) else TypedText.emptyBar(piece.rich.end))
+        val bar = (if (item != null) caretBar(a, item, local, seg.on) else TypedText.emptyBar(piece.rich.end))
             ?: return false
         val frame = a.free ?: TypedText.marginFrame(seg.on)
         val bx = frame.x + bar[0]
@@ -1264,6 +1313,9 @@ class TypeEdit(val session: NoteSession) {
     /** The box's cursor or selection moved. [byUser]: not by typing, so marks picked for the next letters end. */
     fun selected(a: Active, start: Int, end: Int, byUser: Boolean) {
         if (active !== a) return
+        // The cursor left the end of the line it was tapped onto.
+        if (a.endHold >= 0 && (start != end || a.pieces.getOrNull(a.endHold)?.end != end)) a.endHold = -1
+        if (a.lineHold >= 0 && (start != end || a.lineHold != end)) a.lineHold = -1
         a.selStart = start
         a.selEnd = end
         if (byUser) a.marks = null
@@ -1551,6 +1603,8 @@ class TypeEdit(val session: NoteSession) {
         if (now == before) return
         // Typing puts the cursor's handle away.
         cursorHandle = false
+        a.endHold = -1
+        a.lineHold = -1
         // Undo goes a word at a time (the designer, Build 184: Undo took back everything typed).
         // Turning from typing to deleting, or back, ends a step: what was there so far is saved first.
         val grew = now.length >= before.length
@@ -2506,9 +2560,8 @@ fun TypingField(edit: TypeEdit, page: NoteSession.PageInfo, widthPx: Int) {
         }
     }
     val barPx = cursorPx.toFloat()
-    // The view follows the cursor (the designer, like the reference app): when the cursor moves
-    // or the words change, the pages scroll just enough, and smoothly, to show it above the
-    // keyboard, also from one page to the next. A scroll by hand is left alone until then.
+    // The view follows the cursor (the designer): checked when the cursor moves or the words
+    // change, also from one page to the next. A scroll by hand is left alone until then.
     val follow = remember(a, page.id) { BringIntoViewRequester() }
     val density = LocalDensity.current
     val keyboardPx = WindowInsets.ime.getBottom(density)
@@ -2517,9 +2570,9 @@ fun TypingField(edit: TypeEdit, page: NoteSession.PageInfo, widthPx: Int) {
     // lifted instead ([PageAxis.lift]) until the cursor shows above the keyboard.
     val boxCoords = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
     val rootH = androidx.compose.ui.platform.LocalView.current.rootView.height
-    LaunchedEffect(a, cursorHere, localCursor, rich, keyboardPx, pageScale) {
+    LaunchedEffect(a, cursorHere, localCursor, a.lineHold, rich, keyboardPx, pageScale) {
         if (!cursorHere) return@LaunchedEffect
-        val bar = (if (live != null) TypedText.cursorBar(live, localCursor, on) else TypedText.emptyBar(rich.end, rich.paras.firstOrNull()?.align, frame.w, ((rich.paras.firstOrNull()?.indent ?: 0) + (if (rich.paras.firstOrNull()?.list.let { it == com.atlvscw.slivernotes.proto.Paragraph.ListKind.BULLET || it == com.atlvscw.slivernotes.proto.Paragraph.ListKind.NUMBER || it == com.atlvscw.slivernotes.proto.Paragraph.ListKind.CHECKBOX }) 0.5f else 0f)) * on.setup.tab))
+        val bar = (if (live != null) edit.caretBar(a, live, localCursor, on) else TypedText.emptyBar(rich.end, rich.paras.firstOrNull()?.align, frame.w, ((rich.paras.firstOrNull()?.indent ?: 0) + (if (rich.paras.firstOrNull()?.list.let { it == com.atlvscw.slivernotes.proto.Paragraph.ListKind.BULLET || it == com.atlvscw.slivernotes.proto.Paragraph.ListKind.NUMBER || it == com.atlvscw.slivernotes.proto.Paragraph.ListKind.CHECKBOX }) 0.5f else 0f)) * on.setup.tab))
             ?: return@LaunchedEffect
         // On the page's own box, which starts at the page's corner.
         val x = left + bar[0] * pageScale
@@ -2534,17 +2587,58 @@ fun TypingField(edit: TypeEdit, page: NoteSession.PageInfo, widthPx: Int) {
                 }
             }
             val c = boxCoords[0]
-            if (c != null && c.isAttached && keyboardPx > 0) {
+            if (c != null && c.isAttached) {
+                // The view follows the cursor up and down too (the designer): zoomed in, the
+                // pages are moved by the zoom's own pan first; the lift is only for the keyboard.
+                var floor = (rootH - keyboardPx).toFloat()
+                if (PageAxis.areaBottom > 0f) floor = min(floor, PageAxis.areaBottom)
                 val bottom = c.localToRoot(Offset(x, y1 + roomPx)).y
-                val over = bottom - (rootH - keyboardPx)
-                if (over > 0f) PageAxis.lift += over
+                var over = bottom - floor
+                if (over > 0f) {
+                    over += PageAxis.pan?.invoke(-over) ?: 0f
+                    if (over > 0f && keyboardPx > 0) PageAxis.lift += over
+                }
                 val topOnScreen = c.localToRoot(Offset(x, y0 - roomPx)).y
-                if (topOnScreen < 0f && PageAxis.lift > 0f) PageAxis.lift = max(0f, PageAxis.lift + topOnScreen)
+                var under = PageAxis.areaTop - topOnScreen
+                if (under > 0f && bottom + under <= floor) {
+                    if (PageAxis.lift > 0f) {
+                        val use = min(PageAxis.lift, under)
+                        PageAxis.lift -= use
+                        under -= use
+                    }
+                    if (under > 0f) PageAxis.pan?.invoke(under)
+                }
             }
             return@LaunchedEffect
         }
+        // Vertical (the designer): the view stays where it is while the cursor's line shows, with
+        // a line's room above and below it, whatever key was pressed. Only when the line would
+        // leave the pages' area (the keyboard counted once: the area ends at its top) does the
+        // view move, and then so that the line sits in the middle of the area.
+        androidx.compose.runtime.withFrameNanos { }
+        val c = boxCoords[0]
+        if (c == null || !c.isAttached) {
+            try {
+                follow.bringIntoView(Rect(x, y0 - roomPx, x + barPx, y1 + roomPx))
+            } catch (_: RuntimeException) {
+            }
+            return@LaunchedEffect
+        }
+        val topOnScreen = c.localToRoot(Offset(x, y0)).y
+        val bottomOnScreen = c.localToRoot(Offset(x, y1)).y
+        // How many screen pixels one of the box's own pixels is (the zoom).
+        val unit = (c.localToRoot(Offset(x, y0 + 1f)).y - topOnScreen).coerceAtLeast(0.01f)
+        val ceiling = PageAxis.areaTop
+        var floor = (rootH - keyboardPx).toFloat()
+        if (PageAxis.areaBottom > 0f) floor = min(floor, PageAxis.areaBottom)
+        val line = bottomOnScreen - topOnScreen
+        if (topOnScreen - line >= ceiling && bottomOnScreen + line <= floor) return@LaunchedEffect
+        val half = max(1f, (floor - ceiling) / 2f / unit - 1f)
+        // Any part of the area that is behind the keyboard is below the middle.
+        val behind = (max(PageAxis.areaBottom, floor) - floor) / unit
+        val mid = (y0 + y1) / 2f
         try {
-            follow.bringIntoView(Rect(x, y0 - roomPx, x + barPx, y1 + roomPx + keyboardPx))
+            follow.bringIntoView(Rect(x, mid - half, x + barPx, mid + half + behind))
         } catch (_: RuntimeException) {
         }
     }
@@ -2585,7 +2679,7 @@ fun TypingField(edit: TypeEdit, page: NoteSession.PageInfo, widthPx: Int) {
                 }
                 if (blinkOn && cursorHere && selFrom == selTo) {
                     val bar = if (item != null) {
-                        TypedText.cursorBar(item, localCursor, on)
+                        edit.caretBar(a, item, localCursor, on)
                     } else {
                         TypedText.emptyBar(rich.end, rich.paras.firstOrNull()?.align, frame.w, ((rich.paras.firstOrNull()?.indent ?: 0) + (if (rich.paras.firstOrNull()?.list.let { it == com.atlvscw.slivernotes.proto.Paragraph.ListKind.BULLET || it == com.atlvscw.slivernotes.proto.Paragraph.ListKind.NUMBER || it == com.atlvscw.slivernotes.proto.Paragraph.ListKind.CHECKBOX }) 0.5f else 0f)) * on.setup.tab)
                     }
