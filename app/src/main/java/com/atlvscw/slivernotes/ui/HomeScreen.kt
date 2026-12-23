@@ -350,23 +350,55 @@ fun HomeScreen(
         }
     }
 
-    // The open file button's picker gives PDFs and pictures together; each goes its own way.
-    val pickPdfs = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        val pictures = uris.filter { uri ->
-            val type = try {
-                context.contentResolver.getType(uri)
-            } catch (_: Exception) {
-                null
+    // Open file with .docx files (item 712): each becomes its own new note in the folder the
+    // user is in, named after the file. With nothing else picked and one file ([openIt]) the
+    // note opens right away; [then] runs after (the picked PDFs).
+    fun makeDocxNotes(uris: List<Uri>, openIt: Boolean, then: () -> Unit) {
+        if (uris.isEmpty()) return then()
+        if (busy) return
+        busy = true
+        val parent = currentId
+        val font = nameFontId
+        scope.launch {
+            val made = ArrayList<String>()
+            for (uri in uris) {
+                try {
+                    made += com.atlvscw.slivernotes.note.DocxNotes.create(context, tree, parent, uri, font)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                }
             }
-            type?.startsWith("image/") == true
+            busy = false
+            localRefresh++
+            val failed = uris.size - made.size
+            if (failed > 0) toast(if (failed == 1) "A .docx file could not be opened." else "$failed .docx files could not be opened.")
+            if (openIt && uris.size == 1 && made.size == 1) onOpenNote(made[0], parent) else then()
         }
-        val pdfs = uris - pictures.toSet()
-        makePictureNote(pictures, openIt = pdfs.isEmpty()) {
-            if (pdfs.size > 1) {
-                pickedPdfs = pdfs
-                box = HomeBox.PdfNotes
-            } else {
-                makePdfNotes(pdfs, oneNote = true)
+    }
+
+    // The open file button's picker gives PDFs, pictures and .docx files together; each goes its own way.
+    val pickPdfs = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        fun typeOf(uri: Uri): String? = try {
+            context.contentResolver.getType(uri)
+        } catch (_: Exception) {
+            null
+        }
+        val pictures = uris.filter { uri -> typeOf(uri)?.startsWith("image/") == true }
+        // A file manager that does not know the type still gives the name.
+        val docx = uris.filter { uri ->
+            typeOf(uri) == com.atlvscw.slivernotes.note.Docx.MIME ||
+                (uri !in pictures && com.atlvscw.slivernotes.note.NoteDocs.displayName(context, uri)?.endsWith(".docx", ignoreCase = true) == true)
+        }
+        val pdfs = uris - pictures.toSet() - docx.toSet()
+        makePictureNote(pictures, openIt = pdfs.isEmpty() && docx.isEmpty()) {
+            makeDocxNotes(docx, openIt = pdfs.isEmpty() && pictures.isEmpty()) {
+                if (pdfs.size > 1) {
+                    pickedPdfs = pdfs
+                    box = HomeBox.PdfNotes
+                } else {
+                    makePdfNotes(pdfs, oneNote = true)
+                }
             }
         }
     }
@@ -498,6 +530,9 @@ fun HomeScreen(
     var exportProgress by remember { mutableStateOf<String?>(null) }
     // What waits for Android's save screen: the kind of file and the notes.
     var saveWaiting by remember { mutableStateOf<Pair<ExportRun.Kind, List<com.atlvscw.slivernotes.storage.NoteItem>>?>(null) }
+    // The .docx properties box is open for the picked notes; what it set.
+    var docxAsk by remember { mutableStateOf(false) }
+    var docxProps by remember { mutableStateOf<com.atlvscw.slivernotes.note.Docx.Props?>(null) }
     var printing by remember { mutableStateOf(false) }
 
     /**
@@ -514,6 +549,7 @@ fun HomeScreen(
             ExportRun.Kind.Pdf -> "PDF"
             ExportRun.Kind.Text -> "text file"
             ExportRun.Kind.Markdown -> "Markdown file"
+            ExportRun.Kind.Docx -> ".docx file"
             else -> "pictures"
         }
         val job = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
@@ -525,7 +561,7 @@ fun HomeScreen(
                     val label = if (notes.size > 1) "Note ${n + 1} of ${notes.size}, " else ""
                     val s = NoteSession.open(context, tree, item.docId, parent, viewOnly = true)
                     try {
-                        val files = ExportRun.make(context, s, kind, null, dir, label) { words ->
+                        val files = ExportRun.make(context, s, kind, null, dir, label, docxProps) { words ->
                             scope.launch { if (exportJob != null) exportProgress = words }
                         }
                         if (files == null) {
@@ -576,6 +612,7 @@ fun HomeScreen(
     val saveJpegTo = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/jpeg")) { saveDone(it) }
     val saveTextTo = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { saveDone(it) }
     val saveMarkdownTo = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/markdown")) { saveDone(it) }
+    val saveDocxTo = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(com.atlvscw.slivernotes.note.Docx.MIME)) { saveDone(it) }
     // Several files (two or more notes, or a note's pages as pictures): Android's folder screen.
     val saveIntoFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { picked ->
         val waiting = saveWaiting ?: return@rememberLauncherForActivityResult
@@ -608,6 +645,10 @@ fun HomeScreen(
         }
         if (kind == ExportRun.Kind.Markdown) {
             saveMarkdownTo.launch(NoteExport.fileName(one.title, "md"))
+            return
+        }
+        if (kind == ExportRun.Kind.Docx) {
+            saveDocxTo.launch(NoteExport.fileName(one.title, "docx"))
             return
         }
         // Pictures of one note: a note of one page gets its own save screen (PNG for handwriting
@@ -738,7 +779,7 @@ fun HomeScreen(
                         c = c,
                         onPlus = { plusOpen = true },
                         // Open file (item 55): PDFs for now; pictures and text files come later.
-                        onOpenFile = { if (!busy && pdfJob == null) pickPdfs.launch(arrayOf("application/pdf", "image/*")) },
+                        onOpenFile = { if (!busy && pdfJob == null) pickPdfs.launch(arrayOf("application/pdf", "image/*", com.atlvscw.slivernotes.note.Docx.MIME)) },
                         onMore = { moreOpen = true },
                         // The three dots' right side lined up with the right edge of a full row of
                         // tiles (the designer, item 619): the dots sit in the middle of their 48 dp
@@ -921,6 +962,7 @@ fun HomeScreen(
                 c = c,
                 onPdf = { startExport(ExportRun.Kind.Pdf, box == HomeBox.Share) },
                 onPicture = { startExport(ExportRun.Kind.Picture, box == HomeBox.Share) },
+                onDocx = { box = HomeBox.None; docxAsk = true },
                 onText = { startExport(ExportRun.Kind.Text, box == HomeBox.Share) },
                 onMarkdown = { startExport(ExportRun.Kind.Markdown, false) },
                 onClose = { box = HomeBox.None },
@@ -964,6 +1006,19 @@ fun HomeScreen(
                 PillPair("Yes", "No", c, onLeft = { deleteToTrash() }, onRight = { box = HomeBox.None })
             }
         }
+        // The .docx properties box: Save goes on to the system's save screen with what it set.
+        // Several notes: no Title line, each file is titled after its own note.
+        if (docxAsk) {
+            DocxBox(
+                title = pickedNoteItems.singleOrNull()?.title,
+                onSave = { props ->
+                    docxAsk = false
+                    docxProps = props
+                    startExport(ExportRun.Kind.Docx, false)
+                },
+                onCancel = { docxAsk = false },
+            )
+        }
         // Saving or sharing picked notes: how far along, and Cancel (item 62).
         exportProgress?.let { progress ->
             GrayBox(exportTitle, c, onDismiss = {}, message = progress) {
@@ -983,8 +1038,8 @@ fun HomeScreen(
 
 /**
  * The Save as and Share boxes on the home and folder screens (items 60, 64; sheet 05): the gray
- * box look (C.7), the title, then PDF file, Picture, Text file and, for Save as, Markdown file,
- * then Cancel. Text file and Markdown file save the typed text only.
+ * box look (C.7), the title, then PDF file, Picture, for Save as .docx, Text file and, for Save
+ * as, Markdown file, then Cancel. .docx, Text file and Markdown file save the typed text only.
  */
 @Composable
 private fun HomeFormatBox(
@@ -992,6 +1047,7 @@ private fun HomeFormatBox(
     c: HomeColors,
     onPdf: () -> Unit,
     onPicture: () -> Unit,
+    onDocx: () -> Unit,
     onText: () -> Unit,
     onMarkdown: () -> Unit,
     onClose: () -> Unit,
@@ -999,6 +1055,7 @@ private fun HomeFormatBox(
     GrayBox(if (share) "Share" else "Save as", c, onDismiss = onClose, width = 380.dp) {
         FormatRow(SliverIcons.SaveAs, "PDF file", c, onPdf)
         FormatRow(SliverIcons.Cover, "Picture", c, onPicture)
+        if (!share) FormatRow(SliverIcons.Rename, ".docx", c, onDocx)
         FormatRow(SliverIcons.Rename, "Text file", c, onText)
         if (!share) FormatRow(SliverIcons.Rename, "Markdown file", c, onMarkdown)
         Pill("Cancel", c, Modifier.fillMaxWidth().padding(top = 16.dp), onClick = onClose)

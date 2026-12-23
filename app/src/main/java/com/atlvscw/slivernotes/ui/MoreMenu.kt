@@ -150,8 +150,8 @@ private fun MoreRow(icon: ImageVector, label: String, onTap: () -> Unit, dim: Bo
 
 /**
  * The Save as box and the Share box (items 60, 64, 65; sheets 05, 22; prototype dialog "fmt"):
- * the title, then the rows PDF file, Picture, Text file and, for Save as, Markdown file, then
- * Cancel. From the page selection bar, Share has only PDF file and Picture. A tap off the box or Back closes it. It opens at [spot], beside what opened it.
+ * the title, then the rows PDF file, Picture, for Save as .docx, Text file and, for Save as,
+ * Markdown file, then Cancel. From the page selection bar, Share has only PDF file and Picture. A tap off the box or Back closes it. It opens at [spot], beside what opened it.
  */
 @Composable
 fun FormatBox(
@@ -160,6 +160,7 @@ fun FormatBox(
     spot: BoxSpot,
     onPdf: () -> Unit,
     onPicture: () -> Unit,
+    onDocx: () -> Unit,
     onText: () -> Unit,
     onMarkdown: () -> Unit,
     onClose: () -> Unit,
@@ -180,6 +181,7 @@ fun FormatBox(
             MoreRow(SliverIcons.SaveAs, "PDF file", onPdf)
             MoreRow(SliverIcons.Cover, "Picture", onPicture)
             if (!(share && pages)) {
+                if (!share) MoreRow(SliverIcons.Rename, ".docx", onDocx)
                 MoreRow(SliverIcons.Rename, "Text file", onText)
                 if (!share) MoreRow(SliverIcons.Rename, "Markdown file", onMarkdown)
             }

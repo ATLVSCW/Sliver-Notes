@@ -172,6 +172,18 @@ class NoteSession private constructor(
     @Volatile var title: String = ""
         private set
 
+    /** When the note was made and when it was last changed, as the note's file records them; null when it has none. */
+    val createdAt: Long? get() = recordedTime("created")
+    val modifiedAt: Long? get() = recordedTime("modified")
+
+    private fun recordedTime(key: String): Long? = try {
+        val format = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US)
+        format.timeZone = java.util.TimeZone.getTimeZone("UTC")
+        manifest.json.optString(key).takeIf { it.isNotEmpty() }?.let { format.parse(it)?.time }
+    } catch (e: Exception) {
+        null
+    }
+
     @Volatile var readOnly = false
         private set
 

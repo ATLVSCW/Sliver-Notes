@@ -522,12 +522,12 @@ private fun DrawScope.drawSelectAll() {
 
 /**
  * Alignment lines (the designer): four lines, long and short in turn, set to the left, the
- * middle or the right of a 24 x 24 grid.
+ * middle or the right of a 24 x 24 grid. Justify: all four lines long, the last one short.
  */
 private fun DrawScope.drawAlign(align: Paragraph.Align) {
     val u = size.width / 24f
     for ((i, y) in listOf(6f, 10f, 14f, 18f).withIndex()) {
-        val long = i % 2 == 0
+        val long = if (align == Paragraph.Align.JUSTIFY) i < 3 else i % 2 == 0
         val len = if (long) 16f else 10f
         val x0 = when (align) {
             Paragraph.Align.CENTER -> 12f - len / 2f
@@ -559,8 +559,8 @@ private fun DrawScope.drawAlignA() {
 
 /**
  * The Alignment button's own mini menu, right under the button (the designer): Left, Center,
- * Right, like the clipboard menu. A row sets the paragraph at the cursor, or the selected
- * paragraphs, and the menu closes. Justify waits on the designer's to-do list.
+ * Right, Justify, like the clipboard menu. A row sets the paragraph at the cursor, or the
+ * selected paragraphs, and the menu closes.
  */
 @Composable
 fun AlignMenu(onPick: (Paragraph.Align) -> Unit, modifier: Modifier = Modifier) {
@@ -576,6 +576,7 @@ fun AlignMenu(onPick: (Paragraph.Align) -> Unit, modifier: Modifier = Modifier) 
             "Left" to Paragraph.Align.LEFT,
             "Center" to Paragraph.Align.CENTER,
             "Right" to Paragraph.Align.RIGHT,
+            "Justify" to Paragraph.Align.JUSTIFY,
         )) {
             ClipRow(label, { onPick(way) }) {
                 Canvas(modifier = Modifier.size(22.dp)) { drawAlign(way) }

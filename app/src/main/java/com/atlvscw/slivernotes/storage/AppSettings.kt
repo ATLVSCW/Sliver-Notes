@@ -125,6 +125,43 @@ class AppSettings(context: Context) {
         }
 
     /**
+     * Docx settings (item 702; the designer): the name that fills Author and Last modified by in
+     * the .docx properties box, empty until typed.
+     */
+    var docxAuthor: String
+        get() = prefs.getString(KEY_DOCX_AUTHOR, "") ?: ""
+        set(value) {
+            prefs.edit().putString(KEY_DOCX_AUTHOR, value).commit()
+        }
+
+    /** Docx settings: how the Keep page color switch starts in the .docx properties box. On until changed. */
+    var docxKeepColor: Boolean
+        get() = prefs.getBoolean(KEY_DOCX_KEEP_COLOR, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_DOCX_KEEP_COLOR, value).commit()
+        }
+
+    /**
+     * Docx settings: the font name each of the three built-in fonts is saved under in a .docx.
+     * They start as the fonts the built-in ones are drawn in; a name left empty is its start again.
+     */
+    var docxFontDefault: String
+        get() = prefs.getString(KEY_DOCX_FONT_DEFAULT, null)?.trim()?.ifEmpty { null } ?: DOCX_FONT_DEFAULT
+        set(value) {
+            prefs.edit().putString(KEY_DOCX_FONT_DEFAULT, value).commit()
+        }
+    var docxFontSerif: String
+        get() = prefs.getString(KEY_DOCX_FONT_SERIF, null)?.trim()?.ifEmpty { null } ?: DOCX_FONT_SERIF
+        set(value) {
+            prefs.edit().putString(KEY_DOCX_FONT_SERIF, value).commit()
+        }
+    var docxFontMono: String
+        get() = prefs.getString(KEY_DOCX_FONT_MONO, null)?.trim()?.ifEmpty { null } ?: DOCX_FONT_MONO
+        set(value) {
+            prefs.edit().putString(KEY_DOCX_FONT_MONO, value).commit()
+        }
+
+    /**
      * The typing defaults from the drawer's Fonts box (item 86): every note types in them until
      * it picks its own (item 70). Saved now; the note screen uses them when typing comes.
      */
@@ -513,7 +550,7 @@ class AppSettings(context: Context) {
             prefs.edit().putBoolean("tape_pattern_tab", value).commit()
         }
 
-    private companion object {
+    internal companion object {
         const val KEY_ERASER_MODE = "eraser_mode"
         const val KEY_LASSO_RECT = "lasso_rect"
         const val KEY_LASSO_PARTIAL = "lasso_partial"
@@ -549,6 +586,14 @@ class AppSettings(context: Context) {
         const val KEY_MATCH_STYLE = "match_style"
         const val KEY_HIGH_QUALITY = "export_high_quality"
         const val KEY_ORIGINAL_PICTURES = "export_original_pictures"
+        const val KEY_DOCX_AUTHOR = "docx_author"
+        const val KEY_DOCX_KEEP_COLOR = "docx_keep_page_color"
+        const val KEY_DOCX_FONT_DEFAULT = "docx_font_default"
+        const val KEY_DOCX_FONT_SERIF = "docx_font_serif"
+        const val KEY_DOCX_FONT_MONO = "docx_font_mono"
+        const val DOCX_FONT_DEFAULT = "Roboto"
+        const val DOCX_FONT_SERIF = "Noto Serif"
+        const val DOCX_FONT_MONO = "Droid Sans Mono"
         const val KEY_NEW_MARGINS = "new_note_margins"
         const val KEY_TYPING_FONT = "typing_font"
         const val KEY_NAME_FONT = "name_font"

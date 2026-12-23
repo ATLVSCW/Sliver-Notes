@@ -12,6 +12,7 @@ import android.text.Spannable
 import android.text.style.AlignmentSpan
 import android.text.style.LeadingMarginSpan
 import android.text.style.MetricAffectingSpan
+import android.text.style.ScaleXSpan
 import android.text.style.TabStopSpan
 import android.text.style.UpdateLayout
 import android.util.Log
@@ -917,17 +918,96 @@ object TypedText {
      * The block laid out [widthPt] points wide, at [K] pixels to the point. Every run has its
      * own look; an empty last line is as tall as the look at the end.
      */
-    private fun layout(block: TextBlock, widthPt: Float, setup: PageSetup): StaticLayout =
-        layout(rich(block), widthPt, setup, block.flows && block.mid)
+    private fun layout(block: TextBlock, widthPt: Float, setup: PageSetup, room: Float? = null): StaticLayout =
+        layout(rich(block), widthPt, setup, block.flows && block.mid, room)
 
     /** [rich] laid out the same way; [continued]: its first paragraph goes on from the page before. */
-    private fun layout(rich: Rich, widthPt: Float, setup: PageSetup, continued: Boolean): StaticLayout {
+    private fun layout(rich: Rich, widthPt: Float, setup: PageSetup, continued: Boolean, room: Float? = null): StaticLayout {
         val text = SpannableStringBuilder(rich.text)
         dress(text, rich, K, inked = true, tabPx = setup.tab * K, continued = continued)
         // Tab goes to the next stop, counted from the block's left edge (the left margin).
         if (text.indexOf('\t') >= 0) tabStops(text, setup.tab * K, max(1, ceil(widthPt * K).toInt()))
-        return build(text, paintFor(rich.end), widthPt, setup.spacing)
+        val plain = build(text, paintFor(rich.end), widthPt, setup.spacing)
+        if (rich.paras.none { it.align == Paragraph.Align.JUSTIFY }) return plain
+        // A page's last line is spread too when its paragraph goes on on the next page: the
+        // words then end in the space the line was cut after, and the page ([room], how far
+        // down it may go, in points) has no room for one more line.
+        val lines = plain.lineCount
+        val lastHeight = if (lines > 0) (plain.getLineBottom(lines - 1) - plain.getLineTop(lines - 1)).toFloat() else 0f
+        val runsOn = room != null && rich.text.endsWith(' ') &&
+            plain.height + (setup.spacing - 1f) * lastHeight + lastHeight > room * K + 0.5f
+        // Tried again a little shorter of the edge, should a line's last word drop.
+        for (slack in JUSTIFY_SLACK) justified(plain, text, rich, widthPt, setup.spacing, slack, runsOn)?.let { return it }
+        return plain
     }
+
+    /**
+     * [plain] with its justified paragraphs spread out (the designer): on every line of such a
+     * paragraph but its last, the spaces between the words are made wider, all by the same
+     * amount, until the line's last letter ends at the right edge. The lines break at the very
+     * same words as in [plain]; null, with [text] left as it was, when nothing was spread or
+     * the lines would break anywhere else. A line with a Tab is left as it is. [slack]: how far
+     * short of the right edge a spread line ends, in layout pixels. [runsOn]: the last
+     * paragraph goes on on the next page, so its last line here is spread as well.
+     */
+    private fun justified(
+        plain: StaticLayout,
+        text: SpannableStringBuilder,
+        rich: Rich,
+        widthPt: Float,
+        spacing: Float,
+        slack: Float,
+        runsOn: Boolean,
+    ): StaticLayout? {
+        val words = rich.text
+        val spans = ArrayList<ScaleXSpan>()
+        var para = 0
+        for (l in 0 until plain.lineCount) {
+            val start = plain.getLineStart(l)
+            val end = plain.getLineEnd(l)
+            val mine = para
+            val lastOfParagraph = (end >= words.length && !runsOn) || (end > start && words[end - 1] == '\n')
+            if (end > start && words[end - 1] == '\n') para++
+            if (lastOfParagraph || rich.paras.getOrNull(mine)?.align != Paragraph.Align.JUSTIFY) continue
+            // The spaces at the line's two ends are not spread.
+            var from = start
+            var to = end
+            while (to > from && words[to - 1] == ' ') to--
+            while (from < to && words[from] == ' ') from++
+            var spaces = 0
+            var tab = false
+            for (i in from until to) {
+                if (words[i] == ' ') spaces++ else if (words[i] == '\t') tab = true
+            }
+            if (spaces == 0 || tab) continue
+            // A little short of the edge, so the line's last word never drops to the next line.
+            val extra = plain.width - plain.getLineMax(l) - slack
+            if (extra <= 0f) continue
+            val each = extra / spaces
+            for (i in from until to) {
+                if (words[i] != ' ') continue
+                val own = paintFor(rich.looks[i]).measureText(" ")
+                if (own <= 0f) continue
+                val span = ScaleXSpan((own + each) / own)
+                text.setSpan(span, i, i + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                spans.add(span)
+            }
+        }
+        if (spans.isEmpty()) return null
+        val spread = build(text, paintFor(rich.end), widthPt, spacing)
+        var same = spread.lineCount == plain.lineCount
+        var l = 0
+        while (same && l < plain.lineCount) {
+            same = spread.getLineStart(l) == plain.getLineStart(l)
+            l++
+        }
+        if (same) return spread
+        for (span in spans) text.removeSpan(span)
+        return null
+    }
+
+    /** How far short of the right edge a justified line ends, in layout pixels: the first that keeps every line's words. */
+    private val JUSTIFY_SLACK = floatArrayOf(2f, 8f, 24f)
 
     /**
      * Puts the Tab stops on [text]: one every [tabPx] pixels across [widthPx], counted from the
@@ -950,6 +1030,7 @@ object TypedText {
         val width: Float,
         val tab: Float,
         val spacing: Float,
+        val room: Float?,
         val layout: StaticLayout,
     )
 
@@ -963,14 +1044,16 @@ object TypedText {
         val generation = TypedFonts.generation
         val width = frameOf(item, on).w
         val setup = on.setup
+        // Only typing that follows the margins runs on to the next page.
+        val room = if (followsMargins(item, on)) room(on) else null
         val had = kept.get(item.id)
         if (had != null && had.generation == generation && had.width == width && had.tab == setup.tab &&
-            had.spacing == setup.spacing && (had.item === item || had.item == item)
+            had.spacing == setup.spacing && had.room == room && (had.item === item || had.item == item)
         ) {
             return had.layout
         }
-        return layout(item.text, width, setup).also {
-            kept.put(item.id, Kept(item, generation, width, setup.tab, setup.spacing, it))
+        return layout(item.text, width, setup, room).also {
+            kept.put(item.id, Kept(item, generation, width, setup.tab, setup.spacing, room, it))
         }
     }
 

@@ -71,14 +71,15 @@
                 <data android:mimeType="application/zip" />
             </intent-filter>
 
-            <!-- PDFs and pictures from a file manager's Open with list (Appendix B section 2
-                 rule 1.3): each becomes a new note on home. Text files come with typing. -->
+            <!-- PDFs, pictures and .docx files from a file manager's Open with list (Appendix B
+                 section 2 rule 1.3): each becomes a new note on home. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:scheme="content" />
                 <data android:mimeType="application/pdf" />
                 <data android:mimeType="image/*" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
             </intent-filter>
         </activity>
 

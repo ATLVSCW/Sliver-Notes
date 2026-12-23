@@ -12,6 +12,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -147,6 +154,16 @@ fun Drawer(c: HomeColors, state: DrawerState, actions: DrawerActions, onClose: (
     val exportSettings = remember { com.atlvscw.slivernotes.storage.AppSettings(context) }
     var highQuality by remember { mutableStateOf(exportSettings.highQuality) }
     var originalPictures by remember { mutableStateOf(exportSettings.originalPictures) }
+    // Docx settings (item 702): a pop-up beside the drawer, lined up with its row like the
+    // quality one. Each line is saved the moment it changes.
+    var docxOpen by remember { mutableStateOf(false) }
+    var docxRowMid by remember { mutableIntStateOf(0) }
+    var docxBoxH by remember { mutableIntStateOf(0) }
+    var docxAuthor by remember { mutableStateOf(exportSettings.docxAuthor) }
+    var docxKeepColor by remember { mutableStateOf(exportSettings.docxKeepColor) }
+    var docxFontDefault by remember { mutableStateOf(exportSettings.docxFontDefault) }
+    var docxFontSerif by remember { mutableStateOf(exportSettings.docxFontSerif) }
+    var docxFontMono by remember { mutableStateOf(exportSettings.docxFontMono) }
     var fontsVersion by remember { mutableIntStateOf(0) }
     var addedFonts by remember { mutableStateOf<List<AddedFont>>(emptyList()) }
     LaunchedEffect(fontsVersion) {
@@ -257,6 +274,22 @@ fun Drawer(c: HomeColors, state: DrawerState, actions: DrawerActions, onClose: (
                         chevron = true,
                         lit = qualityOpen,
                         onClick = { qualityOpen = true },
+                    )
+                }
+                // Docx settings (item 702): the small line says the author and the page color choice.
+                Box(
+                    modifier = Modifier.onGloballyPositioned {
+                        docxRowMid = (it.positionInRoot().y + it.size.height / 2f).roundToInt()
+                    },
+                ) {
+                    SettingRow(
+                        "Docx settings",
+                        (if (docxAuthor.isBlank()) "No author" else "Author ${docxAuthor.trim()}") +
+                            (if (docxKeepColor) ", page color kept" else ", white page"),
+                        c,
+                        chevron = true,
+                        lit = docxOpen,
+                        onClick = { docxOpen = true },
                     )
                 }
                 Heading("Privacy", c)
@@ -380,6 +413,73 @@ fun Drawer(c: HomeColors, state: DrawerState, actions: DrawerActions, onClose: (
                 ) {
                     originalPictures = it
                     exportSettings.originalPictures = it
+                }
+            }
+        }
+        if (docxOpen) {
+            BackHandler { docxOpen = false }
+            // Beside the drawer, level with its row, kept on the screen and above the keyboard;
+            // a tap off it closes it.
+            val keyboard = WindowInsets.ime.getBottom(LocalDensity.current)
+            // Kept this far up from the bottom of the screen, clear of the navigation buttons.
+            val bottomGap = with(LocalDensity.current) { 160.dp.roundToPx() }
+            GrayBox(
+                "Docx settings",
+                c,
+                onDismiss = { docxOpen = false },
+                width = 340.dp,
+                align = Alignment.TopStart,
+                outerPadding = Modifier
+                    .padding(start = 300.dp)
+                    .offset {
+                        val y = docxRowMid - screenTop - docxBoxH / 2
+                        IntOffset(0, y.coerceAtMost(screenH - maxOf(keyboard, bottomGap) - docxBoxH).coerceAtLeast(0))
+                    }
+                    .onSizeChanged { docxBoxH = it.height },
+            ) {
+                DocxSettingField("Author", docxAuthor, c) {
+                    docxAuthor = it
+                    exportSettings.docxAuthor = it.trim()
+                }
+                Text(
+                    text = "Fills in the Author and Last modified by lines of the .docx properties box. You can still change them there.",
+                    color = c.sub,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+                Box(modifier = Modifier.padding(vertical = 12.dp).fillMaxWidth().height(1.dp).background(c.seam))
+                QualitySwitch(
+                    "Keep page color",
+                    if (docxKeepColor) "Starts on" else "Starts off",
+                    "How the Keep page color switch starts in the .docx properties box. Off saves a white page.",
+                    c,
+                    docxKeepColor,
+                ) {
+                    docxKeepColor = it
+                    exportSettings.docxKeepColor = it
+                }
+                Box(modifier = Modifier.padding(vertical = 12.dp).fillMaxWidth().height(1.dp).background(c.seam))
+                Text(text = "Fonts in the .docx", color = c.menuWords, fontSize = 17.sp, fontWeight = FontWeight.Medium)
+                Text(
+                    text = "Every time you save a .docx, Sliver's three built-in fonts are saved as the fonts named here. " +
+                        "To change one, type the exact name of the font you want.",
+                    color = c.sub,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(top = 6.dp, bottom = 10.dp),
+                )
+                DocxSettingField("Default", docxFontDefault, c) {
+                    docxFontDefault = it
+                    exportSettings.docxFontDefault = it.trim()
+                }
+                Spacer(Modifier.height(10.dp))
+                DocxSettingField("Serif", docxFontSerif, c) {
+                    docxFontSerif = it
+                    exportSettings.docxFontSerif = it.trim()
+                }
+                Spacer(Modifier.height(10.dp))
+                DocxSettingField("Mono", docxFontMono, c) {
+                    docxFontMono = it
+                    exportSettings.docxFontMono = it.trim()
                 }
             }
         }
@@ -518,6 +618,37 @@ private fun SettingSwitch(title: String, sub: String?, c: HomeColors, checked: B
             SettingWords(title, sub, c, Modifier.weight(1f))
             Spacer(Modifier.width(8.dp))
             SliverSwitch(checked, onChange)
+        }
+    }
+}
+
+/**
+ * One typed line of the Docx settings pop-up (item 702): its name on the left, and a box with a
+ * thin outline and no fill to type in.
+ */
+@Composable
+private fun DocxSettingField(label: String, value: String, c: HomeColors, onChange: (String) -> Unit) {
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(text = label, color = c.menuWords, fontSize = 17.sp, fontWeight = FontWeight.Medium, modifier = Modifier.width(84.dp))
+        val shape = RoundedCornerShape(10.dp)
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .height(44.dp)
+                .clip(shape)
+                .border(2.dp, c.boxLine, shape)
+                .padding(horizontal = 12.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            BasicTextField(
+                value = value,
+                onValueChange = { onChange(it.replace('\n', ' ').take(80)) },
+                singleLine = true,
+                textStyle = TextStyle(color = c.menuWords, fontSize = 16.sp),
+                cursorBrush = SolidColor(c.boxLine),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }

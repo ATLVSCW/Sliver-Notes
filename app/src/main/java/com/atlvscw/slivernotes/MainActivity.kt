@@ -111,6 +111,8 @@ class MainActivity : ComponentActivity() {
             tree = picked
             folderState = FolderState.Ready
             refreshKey++
+            // A folder that already holds a settings file brings its settings with it.
+            readSettingsFile()
         }
 
     override fun onNewIntent(intent: Intent) {
@@ -227,6 +229,34 @@ class MainActivity : ComponentActivity() {
         com.atlvscw.slivernotes.note.SmoothKept.lowMemory()
     }
 
+    /** The drawer's settings, as the app holds them now, onto the screens. */
+    private fun showSettings() {
+        dark = settings.darkMode
+        aToZ = settings.sortAToZ
+        backupsOn = settings.backups
+        hideNavBar = settings.hideNavBar
+        matchStyle = settings.matchStyle
+        newMargins = settings.newNoteMargins
+        typingFont = settings.typingFont
+        typingSize = settings.typingSize
+        typingColor = settings.typingColor
+        com.atlvscw.slivernotes.ui.NameDefaults.load(settings)
+    }
+
+    /** Reads the settings file kept with the notes, off the main thread, and shows what it changed. */
+    private fun readSettingsFile() {
+        val app = applicationContext
+        kotlin.concurrent.thread {
+            if (com.atlvscw.slivernotes.storage.DataFolder.Settings.read(app)) {
+                runOnUiThread {
+                    showSettings()
+                    applyBars()
+                    refreshKey++
+                }
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // The crash catcher (the designer): a crash saves its error text for the next launch.
@@ -239,18 +269,13 @@ class MainActivity : ComponentActivity() {
         // The Textured brush's paper grain is one screen pixel a value at 100%.
         com.atlvscw.slivernotes.note.TexturedInk.pxPerDp = resources.displayMetrics.density
         settings = AppSettings(this)
-        dark = settings.darkMode
-        aToZ = settings.sortAToZ
-        backupsOn = settings.backups
-        hideNavBar = settings.hideNavBar
-        matchStyle = settings.matchStyle
-        newMargins = settings.newNoteMargins
-        typingFont = settings.typingFont
-        typingSize = settings.typingSize
-        typingColor = settings.typingColor
-        com.atlvscw.slivernotes.ui.NameDefaults.load(settings)
+        showSettings()
         tree = settings.notesFolder
         applyBars()
+        // The drawer's settings also live in a file with the notes (the designer): a change is
+        // written there, and the file is read once now.
+        com.atlvscw.slivernotes.storage.DataFolder.Settings.watch(this)
+        if (savedInstanceState == null) readSettingsFile()
         // App lock (item 53): on launch the lock screen shows before anything else. Turning the
         // tablet keeps whatever it was.
         lockStore = com.atlvscw.slivernotes.storage.AppLockStore(this)

@@ -743,7 +743,7 @@ class TypeEdit(val session: NoteSession) {
     /**
      * Word's shortcuts on a plugged in keyboard (the designer): Ctrl+B Bold,
      * Ctrl+I Italic, Ctrl+U Underline, Ctrl+T Hanging indent, Ctrl+Enter page break; Ctrl+L Left,
-     * Ctrl+E Center, Ctrl+R Right (the designer). True when [keyCode], pressed with
+     * Ctrl+E Center, Ctrl+R Right, Ctrl+J Justify (the designer). True when [keyCode], pressed with
      * Ctrl, was one of them. Not Ctrl+Z or Ctrl+Y: the designer left Undo and Redo out.
      */
     fun shortcut(keyCode: Int): Boolean {
@@ -759,6 +759,7 @@ class TypeEdit(val session: NoteSession) {
             KeyEvent.KEYCODE_L -> setAlignment(com.atlvscw.slivernotes.proto.Paragraph.Align.LEFT)
             KeyEvent.KEYCODE_E -> setAlignment(com.atlvscw.slivernotes.proto.Paragraph.Align.CENTER)
             KeyEvent.KEYCODE_R -> setAlignment(com.atlvscw.slivernotes.proto.Paragraph.Align.RIGHT)
+            KeyEvent.KEYCODE_J -> setAlignment(com.atlvscw.slivernotes.proto.Paragraph.Align.JUSTIFY)
             KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> return pageBreak()
             else -> return false
         }

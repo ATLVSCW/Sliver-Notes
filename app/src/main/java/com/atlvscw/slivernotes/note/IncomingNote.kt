@@ -68,7 +68,7 @@ object IncomingNote {
         fun walk(parent: String, depth: Int): Result.Open? {
             for (child in children(context, tree, parent)) {
                 if (child.isFolder) {
-                    if (depth == 0 && (child.name == Trash.FOLDER || child.name == Library.FAVORITES_FOLDER || child.name == Library.FONTS_FOLDER || child.name == Library.STICKERS_FOLDER || child.name == Library.TEMPLATES_FOLDER)) continue
+                    if (depth == 0 && (child.name == com.atlvscw.slivernotes.storage.DataFolder.NAME || child.name == Trash.FOLDER || child.name == Library.FAVORITES_FOLDER || child.name == Library.FONTS_FOLDER || child.name == Library.STICKERS_FOLDER || child.name == Library.TEMPLATES_FOLDER)) continue
                     if (depth < 20) walk(child.docId, depth + 1)?.let { return it }
                 } else if (child.name.lowercase(Locale.ROOT).endsWith(NoteDocs.EXTENSION) && child.size == size) {
                     val same = try {

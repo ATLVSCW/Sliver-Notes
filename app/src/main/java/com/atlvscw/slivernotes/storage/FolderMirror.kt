@@ -43,26 +43,28 @@ internal class FolderMirror(
      * pictures stay plain files. It is made when missing, each time the folder is read.
      */
     private val hidden: Boolean = false,
+    /**
+     * A folder file that gave nothing when read is tried again the next few times the folder is
+     * matched, and until then no item of the app is written into the folder. Without this, one
+     * failed read of a file left its item looking as if it had no file, and a second file of the
+     * same picture was written beside it.
+     */
+    private val retryMisses: Boolean = false,
 ) {
     private val app = context.applicationContext
 
-    class Link(val name: String, val modified: Long, val ids: List<String>)
+    /** [misses] counts the reads in a row that gave nothing, for a file still being tried again. */
+    class Link(val name: String, val modified: Long, val ids: List<String>, val misses: Int = 0)
 
     private class FolderFile(val docId: String, val name: String, val mime: String, val modified: Long)
 
     private val lock = Mutex()
 
-    /** The notes folder and this folder in it, made if [create] and missing. */
+    /** The notes folder and this folder in its folder of the app's own things, made if [create] and missing. */
     private fun folder(create: Boolean): Pair<Uri, String>? {
         val tree = AppSettings(app).notesFolder ?: return null
         return try {
-            val root = Library.rootDocId(tree)
-            val existing = Docs.child(app, tree, root, folderName)
-            val id = when {
-                existing != null && existing.isFolder -> existing.docId
-                existing == null && create -> Docs.createFolder(app, tree, root, folderName)
-                else -> return null
-            }
+            val id = DataFolder.place(app, tree, folderName, create) ?: return null
             tree to id
         } catch (_: Exception) {
             null
@@ -102,7 +104,7 @@ internal class FolderMirror(
         MutableList(array.length()) { i ->
             val o = array.getJSONObject(i)
             val ids = o.getJSONArray("ids")
-            Link(o.getString("name"), o.optLong("modified", 0L), List(ids.length()) { ids.getString(it) })
+            Link(o.getString("name"), o.optLong("modified", 0L), List(ids.length()) { ids.getString(it) }, o.optInt("misses", 0))
         }
     } catch (_: Exception) {
         mutableListOf()
@@ -111,7 +113,11 @@ internal class FolderMirror(
     private fun writeLinks(links: List<Link>) {
         try {
             val array = JSONArray()
-            for (l in links) array.put(JSONObject().put("name", l.name).put("modified", l.modified).put("ids", JSONArray(l.ids)))
+            for (l in links) {
+                val o = JSONObject().put("name", l.name).put("modified", l.modified).put("ids", JSONArray(l.ids))
+                if (l.misses > 0) o.put("misses", l.misses)
+                array.put(o)
+            }
             linkFile.parentFile?.mkdirs()
             val part = File(linkFile.path + ".part")
             part.writeText(array.toString())
@@ -189,7 +195,10 @@ internal class FolderMirror(
             for (c in children) {
                 if (!taken(c)) continue
                 val link = links.firstOrNull { it.name == c.name }
-                if (link != null && link.modified == c.modified) continue
+                val unchanged = link != null && link.modified == c.modified
+                // A file that gave nothing the last time or two is read again.
+                val again = retryMisses && link != null && link.ids.isEmpty() && link.misses in 1 until MISS_LIMIT
+                if (unchanged && !again) continue
                 val ids = try {
                     bringIn(Docs.uri(tree, c.docId), c.name.substringBeforeLast('.'))
                 } catch (e: Exception) {
@@ -198,7 +207,8 @@ internal class FolderMirror(
                 }
                 if (link != null) links.remove(link)
                 // Kept even when it gave nothing, so a file that cannot be read is not tried again until it changes.
-                links += Link(c.name, c.modified, ids)
+                val misses = if (retryMisses && ids.isEmpty()) ((if (unchanged) link?.misses ?: 0 else 0) + 1).coerceAtMost(MISS_LIMIT) else 0
+                links += Link(c.name, c.modified, ids, misses)
                 if (ids.isNotEmpty()) changed = true
                 if (link != null) {
                     // The file was replaced: what it gave before and no longer gives goes.
@@ -212,7 +222,11 @@ internal class FolderMirror(
             }
             // 3. In the app only: written into the folder.
             val linked = links.flatMap { it.ids }.toHashSet()
+            // While a file is still being tried again, an item with no file may be that file's:
+            // nothing is written this time.
+            val holdBack = retryMisses && links.any { it.ids.isEmpty() && it.misses in 1 until MISS_LIMIT }
             for (id in localIds()) {
+                if (holdBack) break
                 if (id in linked) continue
                 val (wanted, file) = fileOf(id) ?: continue
                 if (!file.exists()) continue
@@ -309,5 +323,8 @@ internal class FolderMirror(
 
         /** Android's sign, by its name alone, that gallery apps skip a folder. */
         private const val NO_MEDIA = ".nomedia"
+
+        /** After this many reads in a row that gave nothing, a file is left alone until it changes. */
+        private const val MISS_LIMIT = 3
     }
 }

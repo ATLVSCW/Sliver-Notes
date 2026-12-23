@@ -79,7 +79,7 @@ object StickerStore {
     @Volatile private var mirror: FolderMirror? = null
 
     private fun mirror(context: Context): FolderMirror = mirror ?: synchronized(this) {
-        mirror ?: FolderMirror(context, Library.STICKERS_FOLDER, File(dir(context), LINKS), takesPdf = false, hidden = true).also { mirror = it }
+        mirror ?: FolderMirror(context, Library.STICKERS_FOLDER, File(dir(context), LINKS), takesPdf = false, hidden = true, retryMisses = true).also { mirror = it }
     }
 
     /** The names the stickers' files had where they were picked, for their files in the folder. */

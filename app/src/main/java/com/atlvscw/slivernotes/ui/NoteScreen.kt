@@ -543,6 +543,9 @@ fun NoteScreen(
     var scrollBox by remember { mutableStateOf(false) }
     // The Save as or Share box: first, Share (true) or Save as; second, the picked pages (null: the whole note).
     var formatBox by remember { mutableStateOf<Pair<Boolean, Set<String>?>?>(null) }
+    // The .docx properties box is open for these pages (empty: the whole note); what it set.
+    var docxAsk by remember { mutableStateOf<Set<String>?>(null) }
+    var docxProps by remember { mutableStateOf<com.atlvscw.slivernotes.note.Docx.Props?>(null) }
     // What waits for Android's save screen: the kind of file and the pages (empty: the whole note).
     var saveWaiting by remember { mutableStateOf<Pair<ExportRun.Kind, Set<String>>?>(null) }
     var exportJob by remember { mutableStateOf<Job?>(null) }
@@ -565,13 +568,14 @@ fun NoteScreen(
             ExportRun.Kind.Pdf -> "PDF"
             ExportRun.Kind.Text -> "text file"
             ExportRun.Kind.Markdown -> "Markdown file"
+            ExportRun.Kind.Docx -> ".docx file"
             else -> "pictures"
         }
         val job = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             var done = false
             try {
                 val dir = ExportRun.freshDir(context)
-                val made = ExportRun.make(context, s, kind, pages, dir, "") { words ->
+                val made = ExportRun.make(context, s, kind, pages, dir, "", docxProps) { words ->
                     scope.launch { if (exportJob != null) exportProgress = words }
                 }
                 if (made.isNullOrEmpty()) {
@@ -616,6 +620,7 @@ fun NoteScreen(
     val saveJpegTo = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/jpeg")) { saveDone(it) }
     val saveTextTo = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { saveDone(it) }
     val saveMarkdownTo = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/markdown")) { saveDone(it) }
+    val saveDocxTo = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(com.atlvscw.slivernotes.note.Docx.MIME)) { saveDone(it) }
     // Several pictures: Android's folder screen picks where they all go.
     val savePicturesTo = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
         val waiting = saveWaiting ?: return@rememberLauncherForActivityResult
@@ -642,6 +647,10 @@ fun NoteScreen(
         }
         if (kind == ExportRun.Kind.Markdown) {
             saveMarkdownTo.launch(com.atlvscw.slivernotes.note.NoteExport.fileName(s.title, "md"))
+            return
+        }
+        if (kind == ExportRun.Kind.Docx) {
+            saveDocxTo.launch(com.atlvscw.slivernotes.note.NoteExport.fileName(s.title, "docx"))
             return
         }
         val chosen = s.pages.filter { pages == null || it.id in pages }
@@ -2091,6 +2100,20 @@ fun NoteScreen(
             )
         }
     }
+    // The .docx properties box: Save goes on to the system's save screen with what it set.
+    docxAsk?.let { pages ->
+        DocxBox(
+            title = session?.title ?: "",
+            onSave = { props ->
+                docxAsk = null
+                docxProps = props
+                startExport(ExportRun.Kind.Docx, false, pages.takeIf { it.isNotEmpty() })
+            },
+            onCancel = { docxAsk = null },
+            noteCreated = session?.createdAt,
+            noteModified = session?.modifiedAt,
+        )
+    }
     formatBox?.let { (share, pages) ->
         FormatBox(
             share = share,
@@ -2107,6 +2130,13 @@ fun NoteScreen(
                 moreMenu = false
                 pageDrag.endSelect()
                 startExport(ExportRun.Kind.Picture, share, pages)
+            },
+            onDocx = {
+                formatBox = null
+                moreMenu = false
+                pageDrag.endSelect()
+                // An empty set stands for the whole note while the properties box is open.
+                docxAsk = pages ?: emptySet()
             },
             onText = {
                 formatBox = null
@@ -2378,6 +2408,7 @@ fun NoteScreen(
     BackHandler(enabled = pdfJob != null) { pdfJob?.cancel() }
     BackHandler(enabled = moreMenu) { moreMenu = false }
     BackHandler(enabled = formatBox != null) { formatBox = null }
+    BackHandler(enabled = docxAsk != null) { docxAsk = null }
     // Back also cancels a PDF being saved (item 62).
     BackHandler(enabled = exportJob != null) { exportJob?.cancel() }
     // Back once ends the lasso's selection (item 39).

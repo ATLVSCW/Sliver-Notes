@@ -259,17 +259,11 @@ class FontStore(context: Context) {
         }
     }
 
-    /** The notes folder and the Sliver Fonts folder in it, made if [create] and missing. */
+    /** The notes folder and the Sliver Fonts folder in its folder of the app's own things, made if [create] and missing. */
     private fun fontsFolder(create: Boolean): Pair<Uri, String>? {
         val tree = AppSettings(app).notesFolder ?: return null
         return try {
-            val root = Library.rootDocId(tree)
-            val existing = Docs.child(app, tree, root, Library.FONTS_FOLDER)
-            val id = when {
-                existing != null && existing.isFolder -> existing.docId
-                existing == null && create -> Docs.createFolder(app, tree, root, Library.FONTS_FOLDER)
-                else -> return null
-            }
+            val id = DataFolder.place(app, tree, Library.FONTS_FOLDER, create) ?: return null
             tree to id
         } catch (_: Exception) {
             null

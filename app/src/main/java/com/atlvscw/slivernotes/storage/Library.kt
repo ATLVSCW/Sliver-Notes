@@ -175,7 +175,7 @@ object Library {
         val noteReads = mutableListOf<java.util.concurrent.Future<NoteItem>>()
         for (child in children(context, tree, folderDocId)) {
             if (child.mime == Document.MIME_TYPE_DIR) {
-                if (isRoot && (child.name == FAVORITES_FOLDER || child.name == Trash.FOLDER || child.name == FONTS_FOLDER || child.name == STICKERS_FOLDER || child.name == TEMPLATES_FOLDER)) continue
+                if (isRoot && (child.name == DataFolder.NAME || child.name == FAVORITES_FOLDER || child.name == Trash.FOLDER || child.name == FONTS_FOLDER || child.name == STICKERS_FOLDER || child.name == TEMPLATES_FOLDER)) continue
                 folderReads += readers.submit(
                     java.util.concurrent.Callable { folderItem(context, tree, child.docId, child.name) },
                 )
@@ -246,7 +246,7 @@ object Library {
         fun walk(parent: String, depth: Int) {
             val dirs = children(context, tree, parent)
                 .filter { it.mime == Document.MIME_TYPE_DIR && it.docId !in skip }
-                .filterNot { depth == 0 && (it.name == FAVORITES_FOLDER || it.name == Trash.FOLDER || it.name == FONTS_FOLDER || it.name == STICKERS_FOLDER || it.name == TEMPLATES_FOLDER) }
+                .filterNot { depth == 0 && (it.name == DataFolder.NAME || it.name == FAVORITES_FOLDER || it.name == Trash.FOLDER || it.name == FONTS_FOLDER || it.name == STICKERS_FOLDER || it.name == TEMPLATES_FOLDER) }
                 .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
             for (d in dirs) {
                 out += FolderPlace(d.docId, d.name, depth)

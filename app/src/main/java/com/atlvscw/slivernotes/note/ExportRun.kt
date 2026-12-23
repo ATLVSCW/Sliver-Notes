@@ -33,7 +33,7 @@ import java.io.FileOutputStream
  * Used by the note's More menu, the page selection bar and the home selection bar.
  */
 object ExportRun {
-    enum class Kind { Pdf, Picture, Text, Markdown }
+    enum class Kind { Pdf, Picture, Text, Markdown, Docx }
 
     /** A file made for an export, and its type. */
     class Made(val file: File, val mime: String)
@@ -49,6 +49,7 @@ object ExportRun {
     /**
      * Makes the files for one note: one PDF, or one picture per page. [progress] gets the words
      * to show ("Saving page 3 of 10", "Writing the file"), after [label] when several notes go.
+     * [docx]: what the properties box set, for a .docx.
      * Returns null when they could not be made.
      */
     suspend fun make(
@@ -58,6 +59,7 @@ object ExportRun {
         pageIds: Set<String>?,
         dir: File,
         label: String,
+        docx: Docx.Props? = null,
         progress: (String) -> Unit,
     ): List<Made>? = when (kind) {
         Kind.Pdf -> {
@@ -77,6 +79,136 @@ object ExportRun {
             withContext(Dispatchers.IO) { file.writeText(words, Charsets.UTF_8) }
             listOf(Made(file, if (md) "text/markdown" else "text/plain"))
         }
+        Kind.Docx -> {
+            val file = File(dir, NoteExport.freeName(dir, NoteExport.fileName(session.title, "docx")))
+            val doc = typedDoc(context, session, pageIds, docx) { n, of -> progress("${label}Reading page $n of $of") }
+            progress(label + "Writing the file")
+            withContext(Dispatchers.IO) { Docx.write(doc, FileOutputStream(file)) }
+            listOf(Made(file, Docx.MIME))
+        }
+    }
+
+    /**
+     * .docx file (item 702): the typed text of the pages [pageIds] (null: all of them), read in
+     * the same order as for a text file, with its look kept: font, size, color, bold, italic,
+     * underline, strikethrough, alignment, indents, bullets, numbers and checklists, on a page of
+     * the first page's size and color with the note's margins, Tab distance, line spacing and page
+     * header. [props]: what the properties box set, or null when it was not asked.
+     * Typed text that goes on from the page before joins it; separate typed boxes on one page are
+     * kept apart by an empty line, and one that starts a later page starts a new page in the file.
+     * Handwriting, pictures and the rest are left out.
+     */
+    suspend fun typedDoc(
+        context: Context,
+        session: NoteSession,
+        pageIds: Set<String>?,
+        props: Docx.Props?,
+        progress: (Int, Int) -> Unit,
+    ): Docx.Doc {
+        val pages = session.pages.filter { pageIds == null || it.id in pageIds }
+        val added = withContext(Dispatchers.IO) {
+            com.atlvscw.slivernotes.storage.FontStore(context).list().associate { it.id to it.name }
+        }
+        // The built-in fonts go under the names set in Docx settings; a font that was added goes
+        // under its own name. The file also names a stand-in for each (see [Docx]).
+        val settings = com.atlvscw.slivernotes.storage.AppSettings(context)
+        val sans = settings.docxFontDefault
+        val serif = settings.docxFontSerif
+        val mono = settings.docxFontMono
+        fun fontName(id: String): String = when (id) {
+            "", "Default" -> sans
+            "Serif" -> serif
+            "Mono" -> mono
+            else -> added[id] ?: sans
+        }
+        // Each built-in font's stand-in is the usual office font of its kind.
+        val standIns = listOf(mono to Docx.MONO, serif to Docx.SERIF, sans to Docx.SANS)
+            .filter { it.first != it.second }.toMap()
+        val paras = ArrayList<Docx.Para>()
+        // The page the last typed box written was on.
+        var lastPage = -1
+        for ((i, info) in pages.withIndex()) {
+            progress(i + 1, pages.size)
+            val page = InkPages.page(session.inkKey, info.id) ?: session.readPage(info.id) ?: continue
+            val blocks = page.itemsList.filter { it.hasText() }.map { it.text }
+                .sortedWith(compareBy({ it.frame.y }, { it.frame.x }))
+            for (block in blocks) {
+                for ((p, para) in block.paragraphsList.withIndex()) {
+                    val runs = para.runsList.mapTo(ArrayList()) { run ->
+                        Docx.Run(
+                            text = run.text,
+                            font = fontName(run.font),
+                            size = run.size.takeIf { it > 0f } ?: TypedText.DEFAULT_SIZE,
+                            color = run.color.takeIf { it != 0 } ?: TypedText.BLACK,
+                            bold = run.bold,
+                            italic = run.italic,
+                            underline = run.underline,
+                            strike = run.strike,
+                        )
+                    }
+                    if (p == 0 && block.flows && block.mid && paras.isNotEmpty()) {
+                        paras.last().runs.addAll(runs)
+                        continue
+                    }
+                    val newBox = p == 0 && !block.flows && paras.isNotEmpty()
+                    val newPage = newBox && lastPage != i
+                    if (newBox && !newPage) paras.add(Docx.Para(ArrayList()))
+                    paras.add(
+                        Docx.Para(
+                            runs = runs,
+                            align = when (para.align) {
+                                com.atlvscw.slivernotes.proto.Paragraph.Align.CENTER -> Docx.Align.Center
+                                com.atlvscw.slivernotes.proto.Paragraph.Align.RIGHT -> Docx.Align.Right
+                                com.atlvscw.slivernotes.proto.Paragraph.Align.JUSTIFY -> Docx.Align.Justify
+                                else -> Docx.Align.Left
+                            },
+                            indent = para.indent,
+                            list = when (para.list) {
+                                LK.BULLET -> Docx.ListKind.Bullet
+                                LK.NUMBER -> Docx.ListKind.Number
+                                LK.CHECKBOX -> Docx.ListKind.Check
+                                else -> Docx.ListKind.None
+                            },
+                            checked = para.checked,
+                            hanging = para.hanging,
+                            pageBreak = newPage,
+                        ),
+                    )
+                }
+                if (block.paragraphsCount > 0) lastPage = i
+            }
+        }
+        if (paras.isEmpty()) paras.add(Docx.Para(ArrayList()))
+        val look = pages.firstOrNull()?.look
+        val setup = session.pageSetup
+        return Docx.Doc(
+            // The properties box's title; left empty there, the note's own name.
+            title = props?.title?.ifEmpty { null } ?: session.title,
+            paras = paras,
+            pageW = look?.width ?: NoteFormat.LETTER_WIDTH.toFloat(),
+            pageH = look?.height ?: NoteFormat.LETTER_HEIGHT.toFloat(),
+            top = setup.top,
+            bottom = setup.bottom,
+            left = setup.left,
+            right = setup.right,
+            tab = setup.tab,
+            spacing = setup.spacing,
+            // The page header: the name in the note's typing look, never bold or underlined.
+            header = if (setup.header) {
+                val typing = session.typingLook()
+                Docx.Run(setup.headerName.trim(), fontName(typing.font), typing.size, typing.color, false, false, false, false)
+            } else {
+                null
+            },
+            headerSkipFirst = setup.headerSkipFirst,
+            props = props,
+            noteCreated = session.createdAt,
+            noteModified = session.modifiedAt,
+            standIns = standIns,
+            // A white page is written as no color at all.
+            // Keep page color off in the properties box saves a white page.
+            pageColor = look?.pageColor?.takeIf { (it and 0xFFFFFF) != 0xFFFFFF && props?.keepPageColor != false },
+        )
     }
 
     /**

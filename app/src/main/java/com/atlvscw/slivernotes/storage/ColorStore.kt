@@ -155,9 +155,8 @@ object ColorStore {
         load(app)
         val tree = AppSettings(app).notesFolder ?: return null
         return try {
-            val root = Library.rootDocId(tree)
-            val folder = Docs.child(app, tree, root, Library.FAVORITES_FOLDER)?.takeIf { it.isFolder }
-            val file = folder?.let { Docs.child(app, tree, it.docId, FILE_NAME) }
+            val folder = DataFolder.place(app, tree, Library.FAVORITES_FOLDER, create = false)
+            val file = folder?.let { Docs.child(app, tree, it, FILE_NAME) }
             if (file == null) {
                 writeToFolder(app, prefs(app).getString(KEY_JSON, null) ?: json())
                 null
@@ -179,13 +178,7 @@ object ColorStore {
     private fun writeToFolder(app: Context, text: String) {
         val tree = AppSettings(app).notesFolder ?: return
         try {
-            val root = Library.rootDocId(tree)
-            val existing = Docs.child(app, tree, root, Library.FAVORITES_FOLDER)
-            val folderId = when {
-                existing == null -> Docs.createFolder(app, tree, root, Library.FAVORITES_FOLDER)
-                existing.isFolder -> existing.docId
-                else -> return
-            }
+            val folderId = DataFolder.place(app, tree, Library.FAVORITES_FOLDER, create = true) ?: return
             val fileId = Docs.child(app, tree, folderId, FILE_NAME)?.docId
                 ?: Docs.createFile(app, tree, folderId, FILE_NAME)
             Docs.writeBytes(app, Docs.uri(tree, fileId), text.toByteArray(Charsets.UTF_8))

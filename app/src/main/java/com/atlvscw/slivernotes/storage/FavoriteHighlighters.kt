@@ -160,10 +160,9 @@ object FavoriteHighlighters {
         val app = context.applicationContext
         val tree = AppSettings(app).notesFolder ?: return null
         return try {
-            val root = Library.rootDocId(tree)
-            val folder = Docs.child(app, tree, root, Library.FAVORITES_FOLDER)?.takeIf { it.isFolder }
+            val folder = DataFolder.place(app, tree, Library.FAVORITES_FOLDER, create = false)
             val files = folder?.let { f ->
-                Docs.children(app, tree, f.docId).filter { it.name.startsWith(PREFIX) && it.name.endsWith(SUFFIX) }
+                Docs.children(app, tree, f).filter { it.name.startsWith(PREFIX) && it.name.endsWith(SUFFIX) }
             } ?: emptyList()
             if (files.isEmpty()) {
                 val copy = parse(prefs(app).getString(KEY_JSON, null)) ?: emptyList()
@@ -193,13 +192,7 @@ object FavoriteHighlighters {
 
     private fun folderId(app: Context, create: Boolean): Pair<android.net.Uri, String>? {
         val tree = AppSettings(app).notesFolder ?: return null
-        val root = Library.rootDocId(tree)
-        val existing = Docs.child(app, tree, root, Library.FAVORITES_FOLDER)
-        val id = when {
-            existing != null && existing.isFolder -> existing.docId
-            existing == null && create -> Docs.createFolder(app, tree, root, Library.FAVORITES_FOLDER)
-            else -> return null
-        }
+        val id = DataFolder.place(app, tree, Library.FAVORITES_FOLDER, create) ?: return null
         return tree to id
     }
 
