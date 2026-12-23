@@ -37,71 +37,74 @@ A Highlighter and a Marker.
 
 1. **Straighten lines:** turns what you draw into straight lines.
 2. **Keyboard:** type text right on the page.
-3. **Pen:** five pens with pressure, taper, opacity and line styles; Tilt for the Pencil, two brush styles (Smooth and Textured) and Paint mixing for the Paintbrush, an L/R switch that turns the Calligraphy nib for a left or right hand.
-4. **Highlighter:** a highlighter and a marker that stay behind your writing. Save your favorite highlighters with the star. With Adjust thickness to text on, a stroke started on typed words is as thick as their letters. With Tint entire page on, a tap colors the whole page with your highlighter color, under any pictures not baked in; a tap with the same color takes it off.
-5. **Eraser:** erase ink with the eraser or the pen's side button.
-6. **Lasso:** circle handwriting to move or change it.
+3. **Pen:** five pens with pressure, taper, opacity and line styles. Save your favorite pens. Tilt for the Pencil, two brush styles (Smooth and Textured) and Paint mixing for the Paintbrush, an L/R switch that turns the Calligraphy nib for a left or right hand.
+4. **Highlighter:** a highlighter and a marker that stay behind your writing, each with its size and opacity, and Straighten lines. Save your favorite highlighters with the star. With Adjust thickness to text on, a stroke started on typed words is as thick as their letters. With Tint entire page on, a tap colors the whole page with your highlighter color, under any pictures not baked in; a tap with the same color takes it off.
+5. **Eraser:** erase ink with the eraser or the pen's side button. The stroke eraser takes a whole stroke; the area eraser rubs out only what it touches, in 10 sizes. It can erase the highlighter only, or tape only, or all the handwriting on this page or on every page.
+6. **Lasso:** circle handwriting to move or change it. Tap the Lasso again to pick a free shape or a rectangle, and whether things only partly inside are taken too.
 7. **Width and color:** change ink you already wrote.
-8. **Tape:** cover words to study, then tap to peek.
+8. **Tape:** cover words to study, then tap to peek. Pick its color, thickness and one of 8 patterns. Straighten lines keeps it straight, Adjust thickness to text makes it as thick as typed letters, and Show all, Hide all and Remove all tape work on the whole note.
 9. **Undo and Redo:** step back and forward.
 10. **Page lock:** the page stays still: no moving or zooming.
-11. **Laser pointer:** a glowing mark that fades on its own.
+11. **Laser pointer:** a glowing mark that fades on its own, in rainbow or one color, in your size.
 12. **Finger drawing:** lets your finger write too.
 13. **Calculator:** basic and scientific, right over the page.
-14. **Bookmark:** marks the page you are on.
+14. **Bookmark:** marks the page you are on, and shows a list of your bookmarked pages.
 15. **Stickers:** keep your own sticker pictures and drag them onto the page. Star your favorites. Any picture on the page can be saved as a sticker. Handwriting can too: lasso it and pick Save as sticker.
 16. **Customize toolbar:** move or hide any button.
 
 ### In a note
 
-17. **Lasso:** circle handwriting, or tap it. Drag to move it, pull a corner to resize, turn it with the knob. Change its thickness or color, or cut, copy and delete it.
-18. **Pictures:** move, resize and turn them. Crop, or Lasso crop to cut around a shape (another Lasso crop only cuts more, and Undo brings back what was cut); Reset brings it all back. Lock a picture so nothing moves it; you can still write over it.
+17. **Lasso:** circle handwriting, or tap it. Drag to move it, pull a corner to resize, turn it with the knob. Change its thickness or color, or cut, copy, paste and delete it.
+18. **Pictures:** move, resize and turn them. Crop, or Lasso crop to cut around a shape (another Lasso crop only cuts more, and Undo brings back what was cut); Reset brings it all back. Lock a picture so nothing moves it; you can still write over it. Copy, cut and paste pictures, share one, or save it to your tablet's Pictures.
 19. **Insert:** pictures, PDFs, sticky notes, voice recordings, audio files and pasted pages.
-20. **Sticky notes:** write or draw inside, fold them small, move them, lock them. The Lasso works inside an open one and drags handwriting between it and the page.
-21. **Voice recording:** keeps recording while you write, and plays back right on the page.
-22. **Page panel:** every page as a picture. Drag to reorder, bookmark, add or delete pages. Copy or cut pages and paste them into any note.
+20. **Sticky notes:** write or draw inside, fold them small, move them, lock them, change their color. The Lasso works inside an open one and drags handwriting between it and the page.
+21. **Voice recording:** keeps recording while you write, and plays back right on the page. Pause it, rename it, lock it, or save it as an audio file.
+22. **Page panel:** every page as a picture. Drag to reorder, bookmark, add or delete pages. Copy or cut pages and paste them into any note. Pick some pages to share, save or bake just those.
 23. **New page:** pull up past the last page.
-24. **Templates:** lined, grid, dots, Cornell, staff paper and your own. Note style changes a whole note's template and page color. Your own templates live in the Sliver Templates folder with your notes; drop a picture or PDF in there and it is a template.
-25. **Typing:** bold, italic, checklists, bullets and numbering, and your own fonts. Pasted text can match your style.
-26. **Papers:** margins, double spacing, a name and page number header, hanging indents and page breaks: everything an MLA or APA paper needs.
-27. **Colors:** a color wheel, an eyedropper and a favorites bar.
+24. **Templates:** blank, lined, grid, dots, Cornell, college, staff paper, tablature and your own, with narrow and wide lines and a narrow grid. Note style changes the template, page color and line color of one page or the whole note. Your own templates live in the Sliver Templates folder, inside Sliver Data, with your notes; drop a picture or PDF in there and it is a template.
+25. **Typing:** fonts, sizes and text colors; bold, italic, underline and strikethrough; indents, bullets, numbering and checklists. A paragraph can sit left, centered, right or justified, with both edges straight. The clipboard button has Copy, Paste, Select all and Cut, and pasted text can match your style. A button turns the on-screen keyboard off and on. A plugged in keyboard's usual shortcuts work: Ctrl with B, I, U, L, E, R, J, T, and Ctrl and Enter for a page break.
+26. **Fonts:** add your own fonts and star your favorites. Pick one font, size and color for typing, and another for the names of your notes and folders.
+27. **Papers:** margins, double spacing, a name and page number header, hanging indents and page breaks: everything an MLA or APA paper needs.
+28. **Colors:** a color wheel, an eyedropper, and a quick color bar with your favorite and recent colors.
+29. **Bake:** makes ink part of the page so it can no longer be erased or moved. Bake a whole page from the page panel, or only the handwriting you lassoed with Bake ink.
 
 ### Viewing
 
-28. **Zoom:** the zoom pill shows how far in you are; tap it for 100%. At any zoom you can pull the page a little away from the screen's edges, so you can reach every edge while you draw.
-29. **Full screen:** hide the bars, and the navigation bar while you write.
-30. **Read mode:** look through a note without changing anything. The pen moves the pages any way, up, down and sideways, as a finger does.
+30. **Zoom:** the zoom pill shows how far in you are; tap it for 100%. At any zoom you can pull the page a little away from the screen's edges, so you can reach every edge while you draw.
+31. **Full screen:** hide the bars, and the navigation bar while you write.
+32. **Scroll direction:** pages go down the screen, or sideways like a book.
+33. **Scroll bar:** shows where you are in a note while the pages move.
+34. **Read mode:** look through a note without changing anything. The pen moves the pages any way, up, down and sideways, as a finger does. It does the same when no tool is picked.
 
 ### Your notes
 
-31. **Folders:** each with its own color. A folder's cover can show its name in a title panel: pick a frame, and slide it up or down. Notes can have a cover.
-32. **Stars:** starred notes and folders stay at the top and can't be deleted until unstarred.
-33. **Duplicate and Move:** copy a note or folder, or move it into another folder.
-34. **Trash:** nothing is gone for good until you empty it. Restore puts it back where it was.
-35. **Backups:** up to 30 earlier versions of each note, kept inside the note.
-36. **Save as, Share and Print:** PDF and pictures, and your typed text as a text file or, with Save as, a Markdown file.
-37. **Export and bake quality:** a High quality switch saves and prints PDFs, pictures and bakes at 600 dots per inch instead of 300. Original pictures puts each picture into PDFs and bakes at its full sharpness, cut to its crop.
-38. **Import and Open file:** PDFs, even whole books, become pages you can write on, as one note or separate notes.
-39. **Add note to Home screen:** a note's first page as a widget on your Home screen; tap it to open the note.
+35. **Folders:** each with its own color. A folder's cover can show its name in a title panel: pick a frame, and slide it up or down. A note's cover can be its first page, a picture, or a color with a pattern.
+36. **Sort and Select:** sort A to Z or Z to A. Select notes and folders to star, move, rename, duplicate, share, print or delete them together.
+37. **New notes:** choose the page size (Letter, Square, Long or your own, upright or on its side), template, page color, line color and margins every new note starts with.
+38. **Stars:** starred notes and folders stay at the top and can't be deleted until unstarred.
+39. **Duplicate and Move:** copy a note or folder, or move it into another folder.
+40. **Trash:** nothing is gone for good until you empty it. Restore puts it back where it was.
+41. **Backups:** up to 30 earlier versions of each note, kept inside the note. Release one and it becomes a note of its own.
+42. **Save as, Share and Print:** PDF and pictures, and your typed text as a text file or, with Save as, a .docx or a Markdown file. Before a .docx is saved, a properties box asks for its title, author, dates, total editing time and revision number, and whether to keep the page color. Docx settings in the menu keep your author name, how the page color switch starts, and the font names your three built-in fonts are saved as. A .docx keeps your margins, page header, page color, fonts, sizes, colors, bold, italic, underline, alignment, bullets, numbers and checklists; handwriting, pictures and stickers do not go in.
+43. **Export and bake quality:** a High quality switch saves and prints PDFs, pictures and bakes at 600 dots per inch instead of 300. Original pictures puts each picture into PDFs and bakes at its full sharpness, cut to its crop.
+44. **Import and Open file:** PDFs, even whole books, become pages you can write on, as one note or separate notes. A .docx file opens as a new note you can type in: its words keep their look, a table comes in row by row, its pictures sit where they were in the words, and the pages take the file's size, margins, page color and page header. Notes, PDFs, pictures and .docx files also open from your file manager's Open with list.
+45. **Add note to Home screen:** a note's first page as a widget on your Home screen; tap it to open the note.
 
 ### Other things
 
-40. **Instant save:** every stroke is saved as you go.
-41. **Clean exports:** no names, dates, app name or hidden details in anything you save or share.
-42. **Quiet:** no sounds and no vibration. Only your recordings play.
-43. **Dark mode:** for the app around your pages.
-44. **App lock:** a PIN and your fingerprint keep your notes private; the recent apps preview stays blank.
-45. **Pointer apps:** taps and pinches sent by an on-screen pointer app work as a finger does: they zoom the page and move pictures and sticky notes.
+46. **Instant save:** every stroke is saved as you go.
+47. **Clean exports:** no names, dates, app name or hidden details in anything you save or share.
+48. **Quiet:** no sounds and no vibration. Only your recordings play.
+49. **Dark mode:** for the app around your pages.
+50. **App lock:** a PIN and your fingerprint keep your notes private; the recent apps preview stays blank. It can lock at once, or after 1 or 5 minutes.
+51. **Pointer apps:** taps and pinches sent by an on-screen pointer app work as a finger does: they zoom the page and move pictures and sticky notes.
+52. **If something goes wrong:** should the app ever stop, it shows what happened the next time it opens, with a Copy button.
 
 ## Working, and still being improved
 
 1. The eraser.
 2. The Smooth and Textured brushes.
 3. Typing.
-
-## What may come next
-
-1. Justify for typed text.
 
 ## Before you install
 
