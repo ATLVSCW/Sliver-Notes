@@ -616,6 +616,9 @@ fun drawPagePictures(canvas: android.graphics.Canvas, items: List<Item>, scale: 
 
 private val PicPaint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
 
+/** How long another app's pointer is held, at most, before the Paste bubble comes up. */
+private const val POINTER_PRESS_MS = 400L
+
 /** Where the Paste bubble sits: the page and the long-pressed spot in page points. */
 class PasteSpot(val pageId: String, val x: Float, val y: Float)
 
@@ -712,7 +715,11 @@ fun Modifier.pasteTaps(
             val slop = viewConfiguration.touchSlop
             var moved = false
             var lifted = false
-            withTimeoutOrNull(if (armed) Long.MAX_VALUE else viewConfiguration.longPressTimeoutMillis) {
+            // Another app's pointer (a touch of no known kind) holds for a set time of its own,
+            // which can be shorter than the tablet's touch and hold setting (item 62).
+            val press = viewConfiguration.longPressTimeoutMillis
+            val wait = if (down.type == PointerType.Unknown) minOf(press, POINTER_PRESS_MS) else press
+            withTimeoutOrNull(if (armed) Long.MAX_VALUE else wait) {
                 while (true) {
                     val event = awaitPointerEvent()
                     val c = event.changes.firstOrNull { it.id == down.id } ?: break

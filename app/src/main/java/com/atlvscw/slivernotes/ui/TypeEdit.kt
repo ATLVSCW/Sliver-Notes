@@ -235,6 +235,12 @@ class TypeEdit(val session: NoteSession) {
         /** What the words wait for, when the last page cannot hold them and the next is not ready. */
         internal var need: Need? = null
 
+        /**
+         * The last page a new page was added after ahead of time ([pageAhead]): only once for
+         * each page while typing goes on, so a page taken away again stays away.
+         */
+        internal var aheadOf: String? = null
+
         /** The page its words start on. */
         val pageId: String get() = segs[0].pageId
 
@@ -1623,6 +1629,7 @@ class TypeEdit(val session: NoteSession) {
         if (a.laid != null) relay(a, from, added - removed, start + added) else relay(a)
         // The words ran past the last page: the page they go on to is made ready at once.
         a.need?.let { flowLater(a, it) }
+        if (grew) pageAhead(a, cursor)
         // Typing goes on while the cursor's page is off the screen: the view comes back to it.
         val page = a.segs.getOrNull(pieceAt(a, cursor))?.pageId
         // Horizontal: asked on every letter, since the next page can be on the screen by a sliver
@@ -1839,6 +1846,22 @@ class TypeEdit(val session: NoteSession) {
         InkPages.setTyped(session, seg.pageId, out)
         InkHistory.of(session).record(listOf(PageDelta(seg.pageId, removed, added)))
         seg.onPage = new
+    }
+
+    /**
+     * The next page is there before the words need it (item 86; the designer): when the cursor
+     * comes near the bottom of the note's last page, a blank page is added after it.
+     */
+    private fun pageAhead(a: Active, cursor: Int) {
+        if (a.free != null || a.need != null || flowJob?.isActive == true) return
+        val index = pieceAt(a, cursor)
+        val seg = a.segs.getOrNull(index) ?: return
+        if (seg.pageId == a.aheadOf || seg.pageId != session.pages.lastOrNull()?.id) return
+        val piece = a.pieces.getOrNull(index) ?: return
+        val item = liveItem(a, index) ?: return
+        if (!TypedText.nearFoot(item, (cursor - piece.start).coerceIn(0, piece.rich.text.length), seg.on)) return
+        a.aheadOf = seg.pageId
+        flowLater(a, Need.NewPage(seg.pageId))
     }
 
     /**

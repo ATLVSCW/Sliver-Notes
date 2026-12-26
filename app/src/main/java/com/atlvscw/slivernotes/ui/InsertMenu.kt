@@ -48,8 +48,8 @@ fun InsertMenu(
     TapOff(onClose) {
         Column(
             modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(top = 60.dp, end = 12.dp)
+                .align(sided(Alignment.TopEnd))
+                .sidedPadding(top = 60.dp, end = 12.dp)
                 .width(225.dp)
                 .clip(RoundedCornerShape(14.dp))
                 .background(MenuFill)

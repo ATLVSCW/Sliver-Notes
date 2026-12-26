@@ -116,9 +116,9 @@ fun NewNoteStyleBox(c: HomeColors, onMargins: () -> Unit, onClose: () -> Unit) {
         TapOff(onClose) {
             Column(
                 modifier = Modifier
-                    .align(Alignment.TopStart)
+                    .align(sided(Alignment.TopStart))
                     .safeDrawingPadding()
-                    .padding(start = 312.dp, end = 12.dp, top = if (tall) 180.dp else 16.dp, bottom = 16.dp)
+                    .sidedPadding(start = 312.dp, end = 12.dp, top = if (tall) 180.dp else 16.dp, bottom = 16.dp)
                     .widthIn(max = 476.dp)
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))

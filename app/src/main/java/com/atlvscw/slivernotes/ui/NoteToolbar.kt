@@ -187,11 +187,15 @@ fun NoteToolbar(
                 .horizontalScroll(rememberScrollState())
                 // The title starts 56 dp in (4 dp bar edge, 48 dp Back, 4 dp gap); a 40 dp button
                 // starting at 48 dp puts its 24 dp icon at 56 dp, under the title's first letter.
-                .padding(start = 48.dp, end = 8.dp),
+                // On the Right layout (item 58) Customize is first, at the left end, 19 dp in.
+                .padding(start = if (LayoutSide.left) 48.dp else 19.dp, end = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            for (spot in ToolbarButtons.spots(order, hidden)) {
+            // The Right layout: Customize and its divider come first; every other button keeps
+            // its place in the order, and no icon is turned around.
+            val spots = ToolbarButtons.spots(order, hidden)
+            for (spot in if (LayoutSide.left) spots else listOf(Spot.Customize, Spot.Divider2) + spots.dropLast(2)) {
                 when (spot) {
                     Spot.Divider1 -> Box(
                         modifier = Modifier.width(1.dp).height(24.dp).background(ToolbarIcon.copy(alpha = 0.35f)),

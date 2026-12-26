@@ -145,6 +145,7 @@ object DataFolder {
             AppSettings.KEY_DOCX_FONT_DEFAULT to TEXT,
             AppSettings.KEY_DOCX_FONT_SERIF to TEXT,
             AppSettings.KEY_DOCX_FONT_MONO to TEXT,
+            AppSettings.KEY_LEFT_LAYOUT to BOOL,
         )
 
         /** The names the old Docx file used, and the settings they are. */

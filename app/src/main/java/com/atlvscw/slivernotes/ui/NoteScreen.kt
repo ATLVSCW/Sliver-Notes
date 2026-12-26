@@ -51,6 +51,10 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.gestures.ScrollableDefaults
@@ -1166,7 +1170,9 @@ fun NoteScreen(
         }
         session?.let { s ->
             Row(modifier = Modifier.fillMaxSize()) {
-            // The page panel on the left of the pages (item 88), not in full screen.
+            // The page panel on the left of the pages (item 88), not in full screen. On the Right
+            // layout (item 58) it is on their right: the same piece, put down after the pages.
+            val pagePanelPiece: @Composable () -> Unit = {
             if (pagePanel && !fullScreen) {
                 PagePanel(
                     session = s,
@@ -1205,6 +1211,8 @@ fun NoteScreen(
                     onMoved = { pagesVersion++ },
                 )
             }
+            }
+            if (LayoutSide.left) pagePanelPiece()
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -1375,9 +1383,27 @@ fun NoteScreen(
                 // The box under the formatting bar, right under it (item 70).
                 val openBox = barBox
                 if (formatBar && openBox != null && tool == NoteTool.Keyboard && !readMode && !s.readOnly) {
-                    val boxPlace = Modifier.align(Alignment.TopStart).zIndex(2f)
+                    // On the Right layout (item 58) each box is under its button's mirrored place.
+                    val boxPlace = Modifier.align(sided(Alignment.TopStart)).zIndex(2f)
                     when (openBox) {
-                        FormatButton.Margins -> MarginsBox(
+                        FormatButton.Margins -> {
+                          // The word count: the pages' typed text is counted aside, and
+                          // the block being typed into is counted as typed now, so the number
+                          // follows the typing.
+                          val typingNow = typeEdit?.active
+                          val skip = typingNow?.segs?.map { it.pageId to it.itemId }?.toSet() ?: emptySet()
+                          var counted by remember(s) { mutableStateOf<Pair<Set<Pair<String, Long>>, Int>?>(null) }
+                          // The count last shown, kept while the pages are counted again.
+                          val lastWords = remember(s) { IntArray(1) { -1 } }
+                          LaunchedEffect(s, pagesVersion, skip) {
+                              counted = skip to com.atlvscw.slivernotes.note.ExportRun.wordCount(s, skip)
+                          }
+                          val words = counted?.takeIf { it.first == skip }?.let { c ->
+                              (c.second + (typingNow?.let { com.atlvscw.slivernotes.note.ExportRun.wordsIn(it.rich.text) } ?: 0))
+                                  .also { lastWords[0] = it }
+                          } ?: lastWords[0].takeIf { it >= 0 }
+                          MarginsBox(
+                            words = words,
                             setup = s.pageSetup,
                             onChange = { setup ->
                                 // Typing under way is saved first; the pages are then drawn again
@@ -1391,21 +1417,22 @@ fun NoteScreen(
                             hanging = typeEdit?.hanging(),
                             onHanging = { on -> typeEdit?.setHanging(on) },
                             onClose = { barBox = null },
-                            modifier = boxPlace.padding(start = 61.dp, top = 6.dp)
+                            modifier = boxPlace.sidedPadding(start = 61.dp, top = 6.dp)
                                 .onGloballyPositioned { barBoxBounds = it.boundsInRoot() },
-                        )
+                          )
+                        }
                         FormatButton.Font -> FontBox(
                             picked = typeEdit?.shown()?.font ?: "",
                             onPick = { id -> typeEdit?.pick(font = id) },
                             onClose = { barBox = null },
-                            modifier = boxPlace.padding(start = 142.dp, top = 6.dp)
+                            modifier = boxPlace.sidedPadding(start = 142.dp, top = 6.dp)
                                 .onGloballyPositioned { barBoxBounds = it.boundsInRoot() },
                         )
                         FormatButton.Size -> SizeBox(
                             size = typeEdit?.shown()?.size?.roundToInt() ?: 12,
                             onSize = { size -> typeEdit?.pick(size = size) },
                             onClose = { barBox = null },
-                            modifier = boxPlace.padding(start = 187.dp, top = 6.dp)
+                            modifier = boxPlace.sidedPadding(start = 187.dp, top = 6.dp)
                                 .onGloballyPositioned { barBoxBounds = it.boundsInRoot() },
                         )
                         FormatButton.TextColor -> TextColorBox(
@@ -1413,7 +1440,7 @@ fun NoteScreen(
                             onColor = { color -> typeEdit?.pick(color = color) },
                             onWheel = { textWheel = true },
                             onClose = { barBox = null },
-                            modifier = boxPlace.padding(start = 233.dp, top = 6.dp)
+                            modifier = boxPlace.sidedPadding(start = 233.dp, top = 6.dp)
                                 .onGloballyPositioned { barBoxBounds = it.boundsInRoot() },
                         )
                         // Right under the clipboard button, the third on the bar.
@@ -1422,7 +1449,7 @@ fun NoteScreen(
                                 typeEdit?.clipboard(action)
                                 barBox = null
                             },
-                            modifier = boxPlace.padding(start = 102.dp, top = 6.dp)
+                            modifier = boxPlace.sidedPadding(start = 102.dp, top = 6.dp)
                                 .onGloballyPositioned { barBoxBounds = it.boundsInRoot() },
                         )
                         // Right under the Alignment button, the eleventh on the bar.
@@ -1431,7 +1458,7 @@ fun NoteScreen(
                                 typeEdit?.setAlignment(way)
                                 barBox = null
                             },
-                            modifier = boxPlace.padding(start = 425.dp, top = 6.dp)
+                            modifier = boxPlace.sidedPadding(start = 425.dp, top = 6.dp)
                                 .onGloballyPositioned { barBoxBounds = it.boundsInRoot() },
                         )
                         else -> Unit
@@ -1439,7 +1466,7 @@ fun NoteScreen(
                 }
                 // Not with Page lock on: the page cannot zoom (item 83).
                 if (!pageLock) {
-                    ZoomPill(zoom, Modifier.align(Alignment.TopEnd)) {
+                    ZoomPill(zoom, Modifier.align(sided(Alignment.TopEnd))) {
                         pillScope.launch {
                             zoom.glideTo(1f)
                             s.setZoom(zoom.zoom)
@@ -1450,6 +1477,7 @@ fun NoteScreen(
                     if (s.horizontal) NoteScrollBarAcross(zoom, s, pagesVersion, dark) else NoteScrollBar(zoom, s, pagesVersion, dark)
                 }
             }
+            if (!LayoutSide.left) pagePanelPiece()
             }
         }
     }
@@ -2448,10 +2476,14 @@ private fun TopBar(
     val titleColor = if (dark) SliverColors.BrightViolet else SliverColors.SliverPurple
     // The title in its own color, unless that could not be seen on this bar.
     val nameColor = ownTitleColor?.let { Color(it or 0xFF000000.toInt()) }?.takeIf { !hardToSee(it, bar) } ?: titleColor
+    // The Right layout (item 58): the row is put down in mirror order, the title ends beside
+    // Back, and Back's arrow is turned around. On the Left layout the row is as it always was.
+    val leftSide = LayoutSide.left
     Row(
         modifier = Modifier.fillMaxWidth().height(56.dp).background(bar).padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val backButton: @Composable () -> Unit = {
         Box(
             modifier = Modifier.size(48.dp).clip(CircleShape).clickable(onClick = onBack),
             contentAlignment = Alignment.Center,
@@ -2471,9 +2503,16 @@ private fun TopBar(
                     Icon(SliverIcons.Save, contentDescription = "Saving", tint = SliverColors.SliverPurple, modifier = Modifier.size(32.dp))
                 }
             } else {
-                Icon(SliverIcons.Back, contentDescription = "Back", tint = ink, modifier = Modifier.size(36.dp))
+                Icon(
+                    SliverIcons.Back,
+                    contentDescription = "Back",
+                    tint = ink,
+                    modifier = Modifier.size(36.dp).then(if (leftSide) Modifier else Modifier.graphicsLayer { scaleX = -1f }),
+                )
             }
         }
+        }
+        val titlePart: @Composable RowScope.() -> Unit = {
         if (editing) {
             val focusRequester = remember { FocusRequester() }
             var titleLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
@@ -2484,12 +2523,13 @@ private fun TopBar(
                 onValueChange = onTitleText,
                 onTextLayout = { titleLayout = it },
                 singleLine = true,
-                textStyle = TextStyle(color = nameColor, fontSize = 18.sp, fontWeight = FontWeight.Bold, fontFamily = LocalNameFont.current),
+                textStyle = TextStyle(color = nameColor, fontSize = 18.sp, fontWeight = FontWeight.Bold, fontFamily = LocalNameFont.current)
+                    .let { if (leftSide) it else it.copy(textAlign = TextAlign.End) },
                 cursorBrush = SolidColor(nameColor),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { onTitleDone() }),
                 modifier = Modifier
-                    .padding(start = 4.dp)
+                    .then(if (leftSide) Modifier.padding(start = 4.dp) else Modifier.padding(end = 4.dp))
                     .weight(1f)
                     .focusRequester(focusRequester)
                     // Pen taps: Android's text box does not move the cursor for them, so a pen
@@ -2530,8 +2570,9 @@ private fun TopBar(
                 fontFamily = titleFont,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                style = if (leftSide) LocalTextStyle.current else LocalTextStyle.current.copy(textAlign = TextAlign.End),
                 modifier = Modifier
-                    .padding(start = 4.dp)
+                    .then(if (leftSide) Modifier.padding(start = 4.dp) else Modifier.padding(end = 4.dp))
                     .weight(1f)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
@@ -2540,9 +2581,11 @@ private fun TopBar(
                     ),
             )
         }
+        }
         // Read mode: "Read only" just left of the book button while it is on (item 74).
         // The designer: the words are Sliver purple, and so is the book button itself while
         // Read mode is on (its own lines, no circle around it); off, it is the color it was.
+        val readWords: @Composable () -> Unit = {
         if (readMode) {
             Text(
                 text = "Read only",
@@ -2550,15 +2593,33 @@ private fun TopBar(
                 color = titleColor,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(start = 8.dp, end = 4.dp),
+                // On the Right layout the words are just right of the book button.
+                modifier = if (leftSide) Modifier.padding(start = 8.dp, end = 4.dp) else Modifier.padding(start = 4.dp, end = 8.dp),
             )
         }
+        }
+        if (leftSide) {
+        backButton()
+        titlePart()
+        readWords()
         BarButton(NoteIcons.ReadMode, "Read mode", if (readMode) titleColor else ink, onReadMode)
         BarButton(SliverIcons.Plus, "Insert", ink, onInsert, Modifier.onGloballyPositioned { onPlusPlaced(it.boundsInRoot()) })
         // The #4700B5 circle while the page panel is open (item 88).
         BarButton(NoteIcons.PagePanel, "Page panel", if (pagePanelOn) Color(0xFFEDEDF3) else ink, onPagePanel, on = pagePanelOn)
         BarButton(NoteIcons.FullScreen, "Full screen", ink, onFullScreen)
         BarButton(SliverIcons.MoreVertical, "More", ink, onMore)
+        } else {
+            // The same buttons, from the left: More, Full screen, Page panel, Insert, Read mode
+            // with its words, then the title and Back.
+            BarButton(SliverIcons.MoreVertical, "More", ink, onMore)
+            BarButton(NoteIcons.FullScreen, "Full screen", ink, onFullScreen)
+            BarButton(NoteIcons.PagePanel, "Page panel", if (pagePanelOn) Color(0xFFEDEDF3) else ink, onPagePanel, on = pagePanelOn)
+            BarButton(SliverIcons.Plus, "Insert", ink, onInsert, Modifier.onGloballyPositioned { onPlusPlaced(it.boundsInRoot()) })
+            BarButton(NoteIcons.ReadMode, "Read mode", if (readMode) titleColor else ink, onReadMode)
+            readWords()
+            titlePart()
+            backButton()
+        }
     }
 }
 
@@ -3108,7 +3169,7 @@ private fun Pages(
         val areaAlong = if (horizontal) constraints.maxWidth else constraints.maxHeight
         // Horizontal (the designer): by the area's shorter side, whatever the zoom, so the pull is not
         // too far with the tablet held upright.
-        val fullPullPx = if (horizontal) minOf(constraints.maxWidth, constraints.maxHeight) * PullToAdd.FULL_PULL / zoom.zoom.coerceAtLeast(0.01f) else areaAlong * PullToAdd.FULL_PULL
+        val fullPullPx = if (horizontal) minOf(constraints.maxWidth, constraints.maxHeight) * PullToAdd.FULL_PULL_ACROSS / zoom.zoom.coerceAtLeast(0.01f) else areaAlong * PullToAdd.FULL_PULL
         // A note shorter than the screen leaves room under its last page; the hint's area takes
         // that room too, so the pages can always be pulled up by the full pull.
         val restShownPx = run {

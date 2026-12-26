@@ -129,6 +129,7 @@ fun TrashScreen(
             .safeDrawingPadding()
             .onGloballyPositioned { screenAt = it.positionInRoot() },
     ) {
+        val leftSide = LayoutSide.left
         Column(modifier = Modifier.fillMaxSize()) {
             Row(
                 modifier = Modifier
@@ -137,7 +138,10 @@ fun TrashScreen(
                     .horizontalScroll(rememberScrollState())
                     .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                // The Right layout (item 58): the row is its mirror image, from the right end.
+                horizontalArrangement = if (leftSide) Arrangement.Start else Arrangement.End,
             ) {
+                val lead: @Composable () -> Unit = {
                 if (selecting) {
                     CancelX(onClick = { endSelect() })
                     Text(
@@ -151,7 +155,24 @@ fun TrashScreen(
                     IconButton48(SliverIcons.Back, "Back", c.ink, iconSize = 36.dp, onClick = onBack)
                     Text(text = "Trash", color = c.title, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                 }
-                Spacer(Modifier.width(48.dp))
+                }
+                // The same on the Right layout: the words, then the X or Back with its arrow turned.
+                val leadRight: @Composable () -> Unit = {
+                    if (selecting) {
+                        Text(
+                            text = "${picked.size} selected",
+                            color = c.ink,
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(end = 8.dp),
+                        )
+                        CancelX(onClick = { endSelect() })
+                    } else {
+                        Text(text = "Trash", color = c.title, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                        BackTurned48(c.ink, onClick = onBack)
+                    }
+                }
+                val restore: @Composable () -> Unit = {
                 TrashButton(SliverIcons.Restore, "Restore", c) {
                     // Restore with nothing picked starts selecting, so items can be tapped (item 52).
                     if (pickedItems.isEmpty()) {
@@ -163,16 +184,36 @@ fun TrashScreen(
                         }
                     }
                 }
-                Spacer(Modifier.width(32.dp))
+                }
+                val empty: @Composable () -> Unit = {
                 if (pickedItems.isEmpty()) {
                     TrashButton(SliverIcons.EmptyTrash, "Empty trash bin", c) { box = TrashBox.Empty }
                 } else {
                     TrashButton(SliverIcons.Trash, "Delete these items", c) { box = TrashBox.DeleteForGood }
                 }
-                Spacer(Modifier.width(24.dp))
+                }
+                val dots: @Composable () -> Unit = {
                 Box(modifier = Modifier.onGloballyPositioned { dotsAt = it.positionInRoot() }) {
                     // The same size as the home screen's three dots (the designer): a 34 dp picture.
                     IconButton48(SliverIcons.MoreVertical, "More", c.ink, iconSize = 34.dp, onClick = { moreOpen = true })
+                }
+                }
+                if (leftSide) {
+                    lead()
+                    Spacer(Modifier.width(48.dp))
+                    restore()
+                    Spacer(Modifier.width(32.dp))
+                    empty()
+                    Spacer(Modifier.width(24.dp))
+                    dots()
+                } else {
+                    dots()
+                    Spacer(Modifier.width(24.dp))
+                    empty()
+                    Spacer(Modifier.width(32.dp))
+                    restore()
+                    Spacer(Modifier.width(48.dp))
+                    leadRight()
                 }
             }
             Column(

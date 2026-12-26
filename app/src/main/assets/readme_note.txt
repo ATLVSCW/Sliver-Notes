@@ -34,11 +34,11 @@ It has no internet access at all. Nothing leaves your tablet.
 20. **Sticky notes:** write or draw inside, fold them small, move them, lock them, change their color. The Lasso works inside an open one and drags handwriting between it and the page.
 21. **Voice recording:** keeps recording while you write, and plays back right on the page. Pause it, rename it, lock it, or save it as an audio file.
 22. **Page panel:** every page as a picture. Drag to reorder, bookmark, add or delete pages. Copy or cut pages and paste them into any note. Pick some pages to share, save or bake just those.
-23. **New page:** pull up past the last page.
+23. **New page:** pull up past the last page. While you type, the next page is added by itself as you near the bottom of the last one.
 24. **Templates:** blank, lined, grid, dots, Cornell, college, staff paper, tablature and your own, with narrow and wide lines and a narrow grid. Note style changes the template, page color and line color of one page or the whole note. Your own templates live in the Sliver Templates folder, inside Sliver Data, with your notes; drop a picture or PDF in there and it is a template.
 25. **Typing:** fonts, sizes and text colors; bold, italic, underline and strikethrough; indents, bullets, numbering and checklists. A paragraph can sit left, centered, right or justified, with both edges straight. The clipboard button has Copy, Paste, Select all and Cut, and pasted text can match your style. A button turns the on-screen keyboard off and on. A plugged in keyboard's usual shortcuts work: Ctrl with B, I, U, L, E, R, J, T, and Ctrl and Enter for a page break.
-26. **Fonts:** add your own fonts and star your favorites. Pick one font, size and color for typing, and another for the names of your notes and folders.
-27. **Papers:** margins, double spacing, a name and page number header, hanging indents and page breaks: everything an MLA or APA paper needs.
+26. **Fonts:** add your own fonts, and press and hold a font to star it as a favorite. In a note, the star in the Font box shows only your favorites. Pick one font, size and color for typing, and another for the names of your notes and folders.
+27. **Papers:** margins, double spacing, a name and page number header, hanging indents and page breaks: everything an MLA or APA paper needs. The Margins box also shows how many words are typed in the note.
 28. **Colors:** a color wheel, an eyedropper, and a quick color bar with your favorite and recent colors.
 29. **Bake:** makes ink part of the page so it can no longer be erased or moved. Bake a whole page from the page panel, or only the handwriting you lassoed with Bake ink.
 

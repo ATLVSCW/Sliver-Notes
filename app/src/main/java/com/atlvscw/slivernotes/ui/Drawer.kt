@@ -52,6 +52,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.offset
@@ -74,6 +76,8 @@ class DrawerState(
     val typing: TypingDefaults,
     /** The margins a new note starts with. */
     val newMargins: com.atlvscw.slivernotes.note.PageSetup,
+    /** The layout switch (item 58): on is the Left layout. */
+    val leftLayout: Boolean = true,
 )
 
 class DrawerActions(
@@ -92,15 +96,19 @@ class DrawerActions(
     val onReadme: () -> Unit,
     /** Opens the App lock screen full screen (item 53); with no PIN yet it starts at "Choose a PIN". */
     val onAppLock: () -> Unit = {},
+    val onLeftLayout: (Boolean) -> Unit = {},
 )
 
-/** A thin strip along the left edge: dragging right from it opens the drawer (item 103.2). */
+/**
+ * A thin strip along the left edge: dragging right from it opens the drawer (item 103.2). On the
+ * Right layout (item 58) the caller puts it at the right edge with [modifier], and dragging left opens.
+ */
 @Composable
-fun DrawerEdge(onOpen: () -> Unit) {
+fun DrawerEdge(onOpen: () -> Unit, modifier: Modifier = Modifier) {
     val density = LocalDensity.current
     val openAfter = with(density) { 24.dp.toPx() }
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxHeight()
             .width(16.dp)
             .pointerInput(Unit) {
@@ -108,7 +116,7 @@ fun DrawerEdge(onOpen: () -> Unit) {
                 detectHorizontalDragGestures(
                     onDragStart = { moved = 0f },
                     onHorizontalDrag = { change, amount ->
-                        moved += amount
+                        moved += if (LayoutSide.left) amount else -amount
                         if (moved > openAfter) {
                             change.consume()
                             onOpen()
@@ -201,8 +209,11 @@ fun Drawer(c: HomeColors, state: DrawerState, actions: DrawerActions, onClose: (
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClose),
         )
         val line = c.menuLine
+        // The Right layout (item 58): the drawer sits at the right edge, its line on its left.
+        val leftSide = LayoutSide.left
         Column(
             modifier = Modifier
+                .align(sided(Alignment.TopStart))
                 .fillMaxHeight()
                 .width(300.dp)
                 .background(c.screen)
@@ -210,7 +221,8 @@ fun Drawer(c: HomeColors, state: DrawerState, actions: DrawerActions, onClose: (
                     val w = 2.dp.toPx()
                     drawLine(line, Offset(0f, w / 2), Offset(size.width, w / 2), w)
                     drawLine(line, Offset(0f, size.height - w / 2), Offset(size.width, size.height - w / 2), w)
-                    drawLine(line, Offset(size.width - w / 2, 0f), Offset(size.width - w / 2, size.height), w)
+                    val x = if (leftSide) size.width - w / 2 else w / 2
+                    drawLine(line, Offset(x, 0f), Offset(x, size.height), w)
                 }
                 .pointerInput(Unit) { detectTapGestures { } }
                 .safeDrawingPadding(),
@@ -220,6 +232,9 @@ fun Drawer(c: HomeColors, state: DrawerState, actions: DrawerActions, onClose: (
                 modifier = Modifier.fillMaxWidth().padding(top = TITLE_DROP).height(64.dp).padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                // On the Right layout the row is the Left layout's mirror image, as home's is: the
+                // title ends right beside the button, at the row's right end.
+                if (leftSide) {
                 IconButton48(SliverIcons.Menu, "Close menu", c.ink, onClick = onClose)
                 Text(
                     text = "Sliver Notes",
@@ -228,6 +243,17 @@ fun Drawer(c: HomeColors, state: DrawerState, actions: DrawerActions, onClose: (
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(start = 4.dp),
                 )
+                } else {
+                    Text(
+                        text = "Sliver Notes",
+                        color = c.title,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.End,
+                        modifier = Modifier.weight(1f).padding(end = 4.dp),
+                    )
+                    IconButton48(SliverIcons.Menu, "Close menu", c.ink, onClick = onClose)
+                }
             }
             ThinLine(c)
             TopRow(SliverIcons.DarkMode, "Dark mode", c, actions.onDarkMode)
@@ -292,7 +318,7 @@ fun Drawer(c: HomeColors, state: DrawerState, actions: DrawerActions, onClose: (
                         onClick = { docxOpen = true },
                     )
                 }
-                Heading("Privacy", c)
+                Heading("App", c)
                 // App lock (item 53): the first tap, before any PIN exists, asks first.
                 Box(
                     modifier = Modifier.onGloballyPositioned {
@@ -303,6 +329,8 @@ fun Drawer(c: HomeColors, state: DrawerState, actions: DrawerActions, onClose: (
                         if (com.atlvscw.slivernotes.storage.AppLockStore(context).hasPin) actions.onAppLock() else askLock = true
                     })
                 }
+                // The layout switch (item 58): its words say which layout is on.
+                SettingSwitch(if (state.leftLayout) "Left layout" else "Right layout", null, c, state.leftLayout, actions.onLeftLayout)
                 Heading("About", c)
                 SettingRow("Instant save", "Every change saved right away", c, trailing = "Always on", onClick = null)
                 // The Readme row (the designer): it asks first, then makes a new Readme note on home.
@@ -322,8 +350,8 @@ fun Drawer(c: HomeColors, state: DrawerState, actions: DrawerActions, onClose: (
                 c,
                 onDismiss = { askFolder = false },
                 width = 440.dp,
-                align = Alignment.CenterStart,
-                outerPadding = Modifier.padding(start = 300.dp),
+                align = sided(Alignment.CenterStart),
+                outerPadding = Modifier.sidedPadding(start = 300.dp),
             ) {
                 PillPair("Yes", "No", c, onLeft = {
                     askFolder = false
@@ -340,9 +368,9 @@ fun Drawer(c: HomeColors, state: DrawerState, actions: DrawerActions, onClose: (
                 c,
                 onDismiss = { askReadme = false },
                 width = 440.dp,
-                align = Alignment.TopStart,
+                align = sided(Alignment.TopStart),
                 outerPadding = Modifier
-                    .padding(start = 300.dp)
+                    .sidedPadding(start = 300.dp)
                     .offset {
                         val y = readmeRowMid - screenTop - readmeBoxH / 2
                         IntOffset(0, y.coerceAtMost(screenH - readmeBoxH).coerceAtLeast(0))
@@ -362,9 +390,9 @@ fun Drawer(c: HomeColors, state: DrawerState, actions: DrawerActions, onClose: (
                 c,
                 onDismiss = { askLock = false },
                 width = 440.dp,
-                align = Alignment.TopStart,
+                align = sided(Alignment.TopStart),
                 outerPadding = Modifier
-                    .padding(start = 300.dp)
+                    .sidedPadding(start = 300.dp)
                     .offset {
                         val y = lockRowMid - screenTop - lockBoxH / 2
                         IntOffset(0, y.coerceAtMost(screenH - lockBoxH).coerceAtLeast(0))
@@ -384,9 +412,9 @@ fun Drawer(c: HomeColors, state: DrawerState, actions: DrawerActions, onClose: (
                 c,
                 onDismiss = { qualityOpen = false },
                 width = 440.dp,
-                align = Alignment.TopStart,
+                align = sided(Alignment.TopStart),
                 outerPadding = Modifier
-                    .padding(start = 300.dp)
+                    .sidedPadding(start = 300.dp)
                     .offset {
                         val y = qualityRowMid - screenTop - qualityBoxH / 2
                         IntOffset(0, y.coerceAtMost(screenH - qualityBoxH).coerceAtLeast(0))
@@ -428,9 +456,9 @@ fun Drawer(c: HomeColors, state: DrawerState, actions: DrawerActions, onClose: (
                 c,
                 onDismiss = { docxOpen = false },
                 width = 340.dp,
-                align = Alignment.TopStart,
+                align = sided(Alignment.TopStart),
                 outerPadding = Modifier
-                    .padding(start = 300.dp)
+                    .sidedPadding(start = 300.dp)
                     .offset {
                         val y = docxRowMid - screenTop - docxBoxH / 2
                         IntOffset(0, y.coerceAtMost(screenH - maxOf(keyboard, bottomGap) - docxBoxH).coerceAtLeast(0))
@@ -508,7 +536,7 @@ fun Drawer(c: HomeColors, state: DrawerState, actions: DrawerActions, onClose: (
                     setup = state.newMargins,
                     onChange = actions.onNewMargins,
                     onClose = { marginsOpen = false },
-                    modifier = Modifier.align(Alignment.CenterStart).padding(start = 316.dp),
+                    modifier = Modifier.align(sided(Alignment.CenterStart)).sidedPadding(start = 316.dp),
                 )
             }
         }
@@ -529,7 +557,9 @@ private fun TopRow(icon: ImageVector, label: String, c: HomeColors, onClick: () 
             .clickable(onClick = onClick)
             .padding(horizontal = 24.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = if (LayoutSide.left) Arrangement.Start else Arrangement.End,
     ) {
+        if (LayoutSide.left) {
         Icon(icon, contentDescription = null, tint = c.ink, modifier = Modifier.size(26.dp))
         Text(
             text = label,
@@ -538,11 +568,34 @@ private fun TopRow(icon: ImageVector, label: String, c: HomeColors, onClick: () 
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.padding(start = 20.dp),
         )
+        } else {
+            // The Right layout (item 58): the icon at the row's right end, its words beside it.
+            Text(
+                text = label,
+                color = c.ink,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(end = 20.dp),
+            )
+            Icon(icon, contentDescription = null, tint = c.ink, modifier = Modifier.size(26.dp))
+        }
     }
 }
 
 @Composable
 private fun Heading(text: String, c: HomeColors) {
+    if (!LayoutSide.left) {
+        // The Right layout (item 58): the Left layout's mirror, the word ending at the right.
+        Text(
+            text = text,
+            color = c.title,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.End,
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp, end = 4.dp),
+        )
+        return
+    }
     Text(
         text = text,
         color = c.title,
@@ -588,6 +641,17 @@ private fun SettingWords(title: String, sub: String?, c: HomeColors, modifier: M
     }
 }
 
+/** A drawer card's words on the Right layout (item 58): the same words, each line ending at the right. */
+@Composable
+private fun SettingWordsEnd(title: String, sub: String?, c: HomeColors, modifier: Modifier) {
+    Column(modifier = modifier, horizontalAlignment = Alignment.End) {
+        Text(text = title, color = c.menuWords, fontSize = 17.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.End)
+        if (sub != null) {
+            Text(text = sub, color = c.menuWords, fontSize = 13.sp, textAlign = TextAlign.End, modifier = Modifier.padding(top = 2.dp))
+        }
+    }
+}
+
 @Composable
 private fun SettingRow(
     title: String,
@@ -599,6 +663,21 @@ private fun SettingRow(
     onClick: (() -> Unit)?,
 ) {
     SettingFrame(c, onClick, lit) {
+        if (chevron && !LayoutSide.left) {
+            // The Right layout (item 58): the arrow at the card's left, turned around, the words at its right.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    SliverIcons.Chevron,
+                    contentDescription = null,
+                    tint = c.menuWords,
+                    modifier = Modifier.size(22.dp).graphicsLayer { scaleX = -1f },
+                )
+                if (trailing != null) {
+                    Text(text = trailing, color = c.menuWords, fontSize = 14.sp, modifier = Modifier.padding(end = 8.dp))
+                }
+                SettingWordsEnd(title, sub, c, Modifier.weight(1f))
+            }
+        } else {
         Row(verticalAlignment = Alignment.CenterVertically) {
             SettingWords(title, sub, c, Modifier.weight(1f))
             if (trailing != null) {
@@ -608,16 +687,26 @@ private fun SettingRow(
                 Icon(SliverIcons.Chevron, contentDescription = null, tint = c.menuWords, modifier = Modifier.size(22.dp))
             }
         }
+        }
     }
 }
 
 @Composable
 private fun SettingSwitch(title: String, sub: String?, c: HomeColors, checked: Boolean, onChange: (Boolean) -> Unit) {
     SettingFrame(c, onClick = { onChange(!checked) }) {
+        if (LayoutSide.left) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             SettingWords(title, sub, c, Modifier.weight(1f))
             Spacer(Modifier.width(8.dp))
             SliverSwitch(checked, onChange)
+        }
+        } else {
+            // The Right layout (item 58): the switch at the card's left, the words at its right.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SliverSwitch(checked, onChange)
+                Spacer(Modifier.width(8.dp))
+                SettingWordsEnd(title, sub, c, Modifier.weight(1f))
+            }
         }
     }
 }

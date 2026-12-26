@@ -1617,6 +1617,18 @@ object TypedText {
         return layout.height / K + line <= room(on)
     }
 
+    /**
+     * True when the line at the place [at] of [item], which follows the margins, is in the last
+     * sixth of the page's room for typing (item 86; the designer: near the bottom).
+     */
+    fun nearFoot(item: Item, at: Int, on: On): Boolean {
+        val bar = cursorBar(item, at, on) ?: return false
+        return bar[2] >= room(on) * NEAR_FOOT
+    }
+
+    /** How far down the room for typing [nearFoot] starts. */
+    private const val NEAR_FOOT = 5f / 6f
+
     // ---- The page header ----
 
     /** The header's words on page [number] (1 is the first page), or null when that page shows none. */

@@ -105,6 +105,16 @@ class AppSettings(context: Context) {
         }
 
     /**
+     * The drawer's layout switch (item 58): on is the Left layout, the app as it comes; off is
+     * the Right layout, for the other hand. On until turned off.
+     */
+    var leftLayout: Boolean
+        get() = prefs.getBoolean(KEY_LEFT_LAYOUT, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_LEFT_LAYOUT, value).commit()
+        }
+
+    /**
      * Export and bake quality, "High quality" (item 35): off, PDFs, pictures and bakes are made
      * at 300 dots to the inch; on, at 600. The note itself always keeps full quality.
      */
@@ -584,6 +594,7 @@ class AppSettings(context: Context) {
         const val KEY_BACKUPS = "backups"
         const val KEY_HIDE_NAV = "hide_nav_bar"
         const val KEY_MATCH_STYLE = "match_style"
+        const val KEY_LEFT_LAYOUT = "left_layout"
         const val KEY_HIGH_QUALITY = "export_high_quality"
         const val KEY_ORIGINAL_PICTURES = "export_original_pictures"
         const val KEY_DOCX_AUTHOR = "docx_author"

@@ -211,6 +211,50 @@ object ExportRun {
         )
     }
 
+    /** Counts words as they come, letter by letter: a word is a run with no space in it that holds a letter or a digit. */
+    private class WordCounter {
+        var count = 0
+            private set
+        private var counted = false
+
+        /** The run of letters ends here. */
+        fun gap() { counted = false }
+
+        fun take(text: String) {
+            for (c in text) {
+                if (c.isWhitespace()) counted = false
+                else if (!counted && c.isLetterOrDigit()) { counted = true; count++ }
+            }
+        }
+    }
+
+    /** How many words [text] holds. */
+    fun wordsIn(text: String): Int = WordCounter().also { it.take(text) }.count
+
+    /**
+     * The note's word count (item 96): the words of its typed text, on every page. Handwriting,
+     * pictures and the page header are left out. Typed text that goes on from the page before
+     * joins it, so a word is not counted twice. The typed items in [skip] (a page's ID with the
+     * item's ID) are passed over: the block being typed into, whose words are counted as typed now.
+     */
+    suspend fun wordCount(session: NoteSession, skip: Set<Pair<String, Long>> = emptySet()): Int = withContext(Dispatchers.Default) {
+        val counter = WordCounter()
+        for (info in session.pages) {
+            kotlinx.coroutines.yield()
+            val page = InkPages.page(session.inkKey, info.id) ?: session.readPage(info.id) ?: continue
+            val blocks = page.itemsList.filter { it.hasText() && (info.id to it.id) !in skip }.map { it.text }
+                .sortedWith(compareBy({ it.frame.y }, { it.frame.x }))
+            for (block in blocks) {
+                if (!(block.flows && block.mid)) counter.gap()
+                for ((p, para) in block.paragraphsList.withIndex()) {
+                    if (p > 0) counter.gap()
+                    for (run in para.runsList) counter.take(run.text)
+                }
+            }
+        }
+        counter.count
+    }
+
     /**
      * Text file (item 60, item 613): the typed text of the pages [pageIds] (null: all of them), in
      * the note's order, and on each page from the top down. Handwriting, pictures and the rest are

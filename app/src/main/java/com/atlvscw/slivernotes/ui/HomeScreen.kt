@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -765,7 +766,7 @@ fun HomeScreen(
                     Box(
                         modifier = Modifier
                             .offset(y = 12.dp)
-                            .padding(top = 25.dp, start = 17.dp + tileShift, end = 4.dp + tileShift + 160.dp)
+                            .sidedPadding(top = 25.dp, start = 17.dp + tileShift, end = 4.dp + tileShift + 160.dp)
                             .height(48.dp),
                         contentAlignment = Alignment.CenterStart,
                     ) {
@@ -784,7 +785,7 @@ fun HomeScreen(
                         // The three dots' right side lined up with the right edge of a full row of
                         // tiles (the designer, item 619): the dots sit in the middle of their 48 dp
                         // button and are about 9 dp wide, so the button reaches about 20 dp past it.
-                        modifier = Modifier.align(Alignment.TopEnd).padding(top = 25.dp, end = if (phone) 12.dp else 4.dp + tileShift),
+                        modifier = Modifier.align(sided(Alignment.TopEnd)).sidedPadding(top = 25.dp, end = if (phone) 12.dp else 4.dp + tileShift),
                     )
                 }
             }
@@ -838,10 +839,12 @@ fun HomeScreen(
                 }
             }
         }
-        if (path.isEmpty() && !selecting) DrawerEdge(onOpen = onMenu)
+        if (path.isEmpty() && !selecting) {
+            DrawerEdge(onOpen = onMenu, modifier = if (LayoutSide.left) Modifier else Modifier.align(Alignment.TopEnd))
+        }
         if (plusOpen) {
             TapOff(onDismiss = { plusOpen = false }) {
-                GrayMenu(c, Modifier.align(Alignment.TopEnd).padding(top = 137.dp, end = if (phone) 107.dp else 182.dp)) {
+                GrayMenu(c, Modifier.align(sided(Alignment.TopEnd)).sidedPadding(top = 137.dp, end = if (phone) 107.dp else 182.dp)) {
                     GrayMenuRow(SliverIcons.NewNote, "New note", c, onClick = { newNote() })
                     GrayMenuRow(SliverIcons.NewFolder, "New folder", c, onClick = {
                         plusOpen = false
@@ -854,7 +857,7 @@ fun HomeScreen(
             // Home 3-dot menu (item 55, sheet 01c): Select, New note, New folder, Sort.
             TapOff(onDismiss = { moreOpen = false }) {
                 // Near the right edge, so it does not cover the tiles (the designer; it was 87 dp in).
-                GrayMenu(c, Modifier.align(Alignment.TopEnd).padding(top = 137.dp, end = 12.dp)) {
+                GrayMenu(c, Modifier.align(sided(Alignment.TopEnd)).sidedPadding(top = 137.dp, end = 12.dp)) {
                     GrayMenuRow(SliverIcons.Select, "Select", c, onClick = {
                         moreOpen = false
                         selecting = true
@@ -1108,13 +1111,21 @@ private fun Header(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        if (plusOpen) {
-            CancelX(onClick = onCancel)
-        } else if (inFolder) {
-            IconButton48(SliverIcons.Back, "Back", c.ink, iconSize = 36.dp, onClick = onBack)
-        } else {
-            IconButton48(SliverIcons.Menu, "Menu", c.ink, onClick = onMenu)
+        // On the Right layout (item 58) the button is at the row's right end, the title beside it.
+        val leftSide = LayoutSide.left
+        val button: @Composable () -> Unit = {
+            if (plusOpen) {
+                CancelX(onClick = onCancel)
+            } else if (inFolder) {
+                // On the Right layout Back's arrow is turned around.
+                if (leftSide) IconButton48(SliverIcons.Back, "Back", c.ink, iconSize = 36.dp, onClick = onBack)
+                else BackTurned48(c.ink, onClick = onBack)
+            } else {
+                IconButton48(SliverIcons.Menu, "Menu", c.ink, onClick = onMenu)
+            }
         }
+        if (leftSide) {
+        button()
         Text(
             text = title,
             color = c.title,
@@ -1124,6 +1135,20 @@ private fun Header(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
+        } else {
+            // The mirror image: the title ends right beside the button, at the row's right end.
+            Text(
+                text = title,
+                color = c.title,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.End,
+                modifier = Modifier.weight(1f),
+            )
+            button()
+        }
     }
 }
 
@@ -1140,6 +1165,36 @@ private fun HeaderButtons(
     onMore: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // On the Right layout (item 58) the three are in mirror order: the dots, open file, then the +.
+    if (!LayoutSide.left) {
+        Row(modifier = modifier.height(48.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier.size(48.dp).clip(CircleShape).clickable(onClick = onMore),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(SliverIcons.MoreVertical, contentDescription = "More", tint = c.ink, modifier = Modifier.size(34.dp))
+            }
+            Box(
+                modifier = Modifier.size(44.dp, 48.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = onOpenFile),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(SliverIcons.OpenFile, contentDescription = "Open file", tint = c.ink, modifier = Modifier.size(31.5.dp))
+            }
+            Spacer(Modifier.width(15.dp))
+            Box(
+                modifier = Modifier.size(48.dp).clip(CircleShape).clickable(onClick = onPlus),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier.size(36.dp).background(c.plus, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(SliverIcons.Plus, contentDescription = "New", tint = Color.White, modifier = Modifier.size(23.4.dp))
+                }
+            }
+        }
+        return
+    }
     Row(modifier = modifier.height(48.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(
             modifier = Modifier.size(48.dp).clip(CircleShape).clickable(onClick = onPlus),

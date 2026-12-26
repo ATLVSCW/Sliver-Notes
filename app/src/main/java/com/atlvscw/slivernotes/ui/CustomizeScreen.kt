@@ -24,6 +24,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
@@ -103,12 +106,16 @@ fun CustomizeToolbarScreen(
             .safeDrawingPadding(),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
+            // The Right layout (item 58): the title, then Back with its arrow turned, at the right end.
+            val leftSide = LayoutSide.left
             Row(
                 modifier = Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = if (leftSide) Arrangement.Start else Arrangement.End,
             ) {
-                IconButton48(SliverIcons.Back, "Back", c.ink, iconSize = 36.dp, onClick = onBack)
+                if (leftSide) IconButton48(SliverIcons.Back, "Back", c.ink, iconSize = 36.dp, onClick = onBack)
                 Text("Customize toolbar", color = c.title, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                if (!leftSide) BackTurned48(c.ink, onClick = onBack)
             }
             Column(
                 modifier = Modifier
@@ -180,26 +187,27 @@ fun CustomizeToolbarScreen(
                                         else -> Modifier.border(1.dp, c.rowLine, shape)
                                     },
                                 )
-                                .padding(start = 17.dp, end = 7.dp, top = 8.dp, bottom = 8.dp),
+                                .sidedPadding(start = 17.dp, end = 7.dp, top = 8.dp, bottom = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            // The Right layout (item 58): the drag handle is first, at the left,
+                            // then the switch; the icon and its name are over at the right, the
+                            // icon still before the name, the names starting in one line.
+                            val picture: @Composable () -> Unit = {
                             Icon(ToolbarButtons.ICONS.getValue(k), contentDescription = null, tint = words, modifier = Modifier.size(24.dp))
-                            Text(
-                                ToolbarButtons.LABELS.getValue(k),
-                                color = words,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Medium,
-                                modifier = Modifier.padding(start = 14.dp).weight(1f),
-                            )
+                            }
+                            val shownPart: @Composable () -> Unit = {
                             if (k in ToolbarButtons.ALWAYS_SHOWN) {
                                 Text("always shown", color = words, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                             } else {
                                 SliverSwitch(k !in hidden) { show -> onHidden(if (show) hidden - k else hidden + k) }
                             }
+                            }
+                            val handle: @Composable () -> Unit = {
                             // The drag handle: two short lines in a 44 x 40 touch area.
                             Box(
                                 modifier = Modifier
-                                    .padding(start = 16.dp)
+                                    .sidedPadding(start = 16.dp)
                                     .size(44.dp, 40.dp)
                                     .onGloballyPositioned { handles[k] = it.boundsInRoot() }
                                     .pointerInput(k) {
@@ -232,6 +240,31 @@ fun CustomizeToolbarScreen(
                                     drawLine(words, Offset(a, size.height * 0.4f), Offset(b, size.height * 0.4f), w, cap = StrokeCap.Round)
                                     drawLine(words, Offset(a, size.height * 0.6f), Offset(b, size.height * 0.6f), w, cap = StrokeCap.Round)
                                 }
+                            }
+                            }
+                            if (leftSide) {
+                                picture()
+                                Text(
+                                    ToolbarButtons.LABELS.getValue(k),
+                                    color = words,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.padding(start = 14.dp).weight(1f),
+                                )
+                                shownPart()
+                                handle()
+                            } else {
+                                handle()
+                                shownPart()
+                                Spacer(Modifier.weight(1f))
+                                picture()
+                                Text(
+                                    ToolbarButtons.LABELS.getValue(k),
+                                    color = words,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.padding(start = 14.dp).widthIn(min = 116.dp),
+                                )
                             }
                         }
                     }

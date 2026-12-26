@@ -268,7 +268,8 @@ fun PagePanel(
         // The thumbnail's menu (88.5; prototype .tmenu): Add page, Delete. The first tap anywhere
         // outside it only closes it (88.6).
         androidx.compose.ui.window.Popup(
-            offset = IntOffset(with(density) { 70.dp.roundToPx() }, y),
+            // On the Right layout (item 58) the menu opens toward the page: it is 160 dp wide and the panel 120.
+            offset = IntOffset(with(density) { (if (LayoutSide.left) 70.dp else (120 - 70 - 160).dp).roundToPx() }, y),
             onDismissRequest = { menu = null },
             properties = androidx.compose.ui.window.PopupProperties(focusable = true),
         ) {
@@ -294,7 +295,8 @@ fun PagePanel(
         // The panel's menu (88.1; prototype .ppmenu): Select, and Bookmark with a check while
         // only bookmarked pages show.
         androidx.compose.ui.window.Popup(
-            offset = IntOffset(with(density) { 8.dp.roundToPx() }, with(density) { 40.dp.roundToPx() }),
+            // On the Right layout the menu, 170 dp wide, ends 8 dp inside the panel's right edge.
+            offset = IntOffset(with(density) { (if (LayoutSide.left) 8.dp else (120 - 8 - 170).dp).roundToPx() }, with(density) { 40.dp.roundToPx() }),
             onDismissRequest = { topMenu = false },
             properties = androidx.compose.ui.window.PopupProperties(focusable = true),
         ) {
@@ -351,8 +353,11 @@ fun PagePanel(
                 modifier = Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                // On the Right layout (item 58) the 3-dot button is first and the counter last.
+                val counter: @Composable () -> Unit = {
                 Text("${cur + 1}/${pages.size}", color = PanelWords, fontSize = 13.sp, maxLines = 1)
-                Spacer(Modifier.weight(1f))
+                }
+                val dots: @Composable () -> Unit = {
                 Box(
                     modifier = Modifier
                         .size(32.dp)
@@ -365,6 +370,16 @@ fun PagePanel(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(SliverIcons.MoreVertical, contentDescription = "Page panel menu", tint = PanelWords, modifier = Modifier.size(20.dp))
+                }
+                }
+                if (LayoutSide.left) {
+                    counter()
+                    Spacer(Modifier.weight(1f))
+                    dots()
+                } else {
+                    dots()
+                    Spacer(Modifier.weight(1f))
+                    counter()
                 }
             }
         }
@@ -624,7 +639,8 @@ private fun thumbButton(
         val bottom = top + hDp.dp.toPx()
         if (at.x < left || at.x > right || at.y < top || at.y > bottom) return -1
         // A generous touch area around the small ribbon (the designer): 40 dp at the top right corner.
-        val ribbon = at.x > right - 40.dp.toPx() && at.y < top + 40.dp.toPx()
+        // On the Right layout (item 58) the ribbon is at the top left corner.
+        val ribbon = (if (LayoutSide.left) at.x > right - 40.dp.toPx() else at.x < left + 40.dp.toPx()) && at.y < top + 40.dp.toPx()
         val dots = at.x > right - 30.dp.toPx() && at.y > bottom - 30.dp.toPx() && at.y < bottom
         return if (dots) 2 else if (ribbon) 1 else 0
     }
@@ -697,10 +713,10 @@ fun PageThumb(
                 if (page.bookmarked) SliverIcons.Bookmark else SliverIcons.BookmarkOutline,
                 contentDescription = null,
                 tint = if (page.bookmarked) BookmarkMint else PanelDim,
-                modifier = Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 2.dp).size(18.dp),
+                modifier = Modifier.align(sided(Alignment.TopEnd)).sidedPadding(top = 2.dp, end = 2.dp).size(18.dp),
             )
             if (selecting) {
-                PickCircle(picked, onThumb = true, modifier = Modifier.align(Alignment.TopStart).padding(start = 4.dp, top = 4.dp))
+                PickCircle(picked, onThumb = true, modifier = Modifier.align(sided(Alignment.TopStart)).sidedPadding(start = 4.dp, top = 4.dp))
             } else {
                 // The small round 3-dot button at the bottom right (88.5), hidden in select mode.
                 Box(

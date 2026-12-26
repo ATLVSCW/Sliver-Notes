@@ -82,6 +82,7 @@ class MainActivity : ComponentActivity() {
     private var backupsOn by mutableStateOf(true)
     private var hideNavBar by mutableStateOf(true)
     private var matchStyle by mutableStateOf(true)
+    private var leftLayout by mutableStateOf(true)
     private var newMargins by mutableStateOf(com.atlvscw.slivernotes.note.PageSetup.DEFAULT)
     private var typingFont by mutableStateOf("Default")
     private var typingSize by mutableIntStateOf(12)
@@ -236,6 +237,8 @@ class MainActivity : ComponentActivity() {
         backupsOn = settings.backups
         hideNavBar = settings.hideNavBar
         matchStyle = settings.matchStyle
+        leftLayout = settings.leftLayout
+        com.atlvscw.slivernotes.ui.LayoutSide.left = leftLayout
         newMargins = settings.newNoteMargins
         typingFont = settings.typingFont
         typingSize = settings.typingSize
@@ -540,8 +543,14 @@ class MainActivity : ComponentActivity() {
                             folderName, aToZ, hideNavBar, matchStyle,
                             TypingDefaults(typingFont, typingSize, typingColor),
                             newMargins,
+                            leftLayout = leftLayout,
                         ),
                         actions = DrawerActions(
+                            onLeftLayout = {
+                                leftLayout = it
+                                settings.leftLayout = it
+                                com.atlvscw.slivernotes.ui.LayoutSide.left = it
+                            },
                             onDarkMode = {
                                 this@MainActivity.dark = !dark
                                 settings.darkMode = !dark

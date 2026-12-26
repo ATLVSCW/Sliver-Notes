@@ -197,8 +197,8 @@ fun FontsBox(
             deleteQuestion = true,
             message = "${removeFont.name}. Notes that already use it keep their own copy.",
             width = 400.dp,
-            align = Alignment.CenterStart,
-            outerPadding = Modifier.padding(start = 300.dp),
+            align = sided(Alignment.CenterStart),
+            outerPadding = Modifier.sidedPadding(start = 300.dp),
         ) {
             PillPair("Yes", "No", c, onLeft = {
                 val id = removeFont.id
@@ -223,8 +223,8 @@ fun FontsBox(
     TapOff(onClose) {
         Column(
             modifier = Modifier
-                .align(Alignment.CenterStart)
-                .padding(start = 300.dp)
+                .align(sided(Alignment.CenterStart))
+                .sidedPadding(start = 300.dp)
                 .padding(16.dp)
                 .widthIn(max = 320.dp)
                 .fillMaxWidth()

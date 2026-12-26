@@ -63,14 +63,14 @@ private fun BoxScope.at(spot: BoxSpot, narrow: Boolean): Modifier = when {
     narrow -> Modifier.align(Alignment.Center).padding(16.dp)
     spot is BoxSpot.BesideMore ->
         // The More menu is 225 dp wide, 12 dp from the right edge and 60 dp down.
-        Modifier.align(Alignment.TopEnd).padding(top = 60.dp, start = 8.dp, end = 245.dp)
+        Modifier.align(sided(Alignment.TopEnd)).sidedPadding(top = 60.dp, start = 8.dp, end = 245.dp)
     spot is BoxSpot.BesideMoreRow ->
         // The menu's rows are 44 dp tall and start 6 dp under its top; the box's top sits a
         // little above the row's, so its title is level with the row's words.
-        Modifier.align(Alignment.TopEnd).padding(top = 60.dp + 6.dp + 44.dp * spot.row - 8.dp, start = 8.dp, end = 245.dp)
+        Modifier.align(sided(Alignment.TopEnd)).sidedPadding(top = 60.dp + 6.dp + 44.dp * spot.row - 8.dp, start = 8.dp, end = 245.dp)
     spot is BoxSpot.BesidePanel ->
         // The page panel is 120 dp wide. Kept on the screen when the page is near the bottom.
-        Modifier.align(Alignment.TopStart).padding(start = 128.dp, end = 8.dp).layout { measurable, constraints ->
+        Modifier.align(sided(Alignment.TopStart)).sidedPadding(start = 128.dp, end = 8.dp).layout { measurable, constraints ->
             val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
             val edge = 8.dp.roundToPx()
             val y = spot.y.coerceAtMost(constraints.maxHeight - placeable.height - edge).coerceAtLeast(edge)
@@ -103,8 +103,8 @@ fun MoreMenu(
     TapOff(onClose) {
         Column(
             modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(top = 60.dp, end = 12.dp)
+                .align(sided(Alignment.TopEnd))
+                .sidedPadding(top = 60.dp, end = 12.dp)
                 .width(225.dp)
                 .height(452.dp)
                 .clip(RoundedCornerShape(14.dp))
@@ -248,7 +248,7 @@ fun NoteMenuAsk(title: String, onYes: () -> Unit, onNo: () -> Unit) {
                 if (narrow) Modifier.align(Alignment.Center).padding(16.dp)
                 // Beside the More menu, its bottom edge level with the menu's bottom edge
                 // (the designer): the menu is 60 dp down and 452 dp tall.
-                else Modifier.align(Alignment.TopEnd).padding(start = 8.dp, end = 245.dp).layout { measurable, constraints ->
+                else Modifier.align(sided(Alignment.TopEnd)).sidedPadding(start = 8.dp, end = 245.dp).layout { measurable, constraints ->
                     val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
                     val y = ((60 + 452).dp.roundToPx() - placeable.height).coerceAtLeast(0)
                     layout(placeable.width, constraints.maxHeight) { placeable.place(0, y) }

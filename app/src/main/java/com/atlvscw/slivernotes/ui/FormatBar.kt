@@ -5,6 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -43,6 +44,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -94,8 +96,12 @@ import com.atlvscw.slivernotes.storage.FontStore
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 // The formatting bar's and the Margins box's own copies of the panel colors (C.1), so the pen
 // panels stay as they are.
@@ -161,6 +167,7 @@ fun FormatBar(
     checklist: Boolean = false,
     onButton: (FormatButton) -> Unit,
 ) {
+    val leftSide = LayoutSide.left
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -168,14 +175,19 @@ fun FormatBar(
             .background(BarFill)
             .horizontalScroll(rememberScrollState()),
         verticalAlignment = Alignment.CenterVertically,
+        // The Right layout (item 58): the bar is its own mirror image. The X is at the right end
+        // and the buttons run from it to the left, every space the same as on the Left layout;
+        // no drawing is turned around.
+        horizontalArrangement = if (leftSide) Arrangement.Start else Arrangement.End,
     ) {
+        val closeX: @Composable () -> Unit = {
         Box(
             modifier = Modifier
                 // 50.7 dp: the space from the X to the first button is BAR_GAP + 8 dp (the designer).
                 .width(50.7.dp)
                 .height(42.dp)
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClose),
-            contentAlignment = Alignment.CenterStart,
+            contentAlignment = sided(Alignment.CenterStart),
         ) {
             // The X (the designer): its bottom resting on the bar's line (31 dp down), its top on
             // the line the top of Margins makes (11.2 dp down), grown up from the 22 dp X and
@@ -187,7 +199,9 @@ fun FormatBar(
                 drawLine(BarIcon, Offset(30.78f * d, 12.13f * d), Offset(17.22f * d, 30.08f * d), w, cap = StrokeCap.Round)
             }
         }
-        for (button in FormatButton.entries) {
+        }
+        if (leftSide) closeX()
+        for (button in if (leftSide) FormatButton.entries else FormatButton.entries.reversed()) {
             val built = when (button) {
                 FormatButton.Margins, FormatButton.Font, FormatButton.Size, FormatButton.TextColor,
                 FormatButton.Bold, FormatButton.Italic, FormatButton.Underline, FormatButton.Strikethrough,
@@ -228,9 +242,10 @@ fun FormatBar(
                 contentAlignment = Alignment.Center,
             ) {
                 if (lit) Box(modifier = Modifier.requiredSize(34.dp).background(BarLit, CircleShape))
-                Box(modifier = Modifier.offset(x = slot.shift.dp)) { FormatIcon(button, keyboardOff, align) }
+                Box(modifier = Modifier.offset(x = (if (leftSide) slot.shift else -slot.shift).dp)) { FormatIcon(button, keyboardOff, align) }
             }
         }
+        if (!leftSide) closeX()
     }
 }
 
@@ -641,6 +656,8 @@ private fun ClipRow(label: String, onTap: () -> Unit, icon: @Composable () -> Un
  * It sets this note's page setup. Hanging indent is for the paragraph the cursor is in or the
  * selected paragraphs: [hanging] is that paragraph's state, null (shown dimmed) when no typing is
  * under way. Page header, its Name and Skip first page set the note's page header.
+ * [words] is the note's word count, shown at the right end of the title row (item 96);
+ * null shows nothing there.
  *
  * [onChange] is told the setup once a slider is let go or a switch is flipped; while a slider
  * is dragged only its number moves.
@@ -653,6 +670,7 @@ fun MarginsBox(
     onHanging: (Boolean) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    words: Int? = null,
 ) {
     // Tenths of an inch while a slider is dragged; the note takes them when it is let go.
     var top by remember(setup) { mutableIntStateOf(tenths(setup.top)) }
@@ -709,6 +727,16 @@ fun MarginsBox(
                 Icon(SliverIcons.Close, contentDescription = "Close", tint = BoxWords, modifier = Modifier.size(20.dp))
             }
             Text("Margins", color = BoxWords, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 8.dp))
+            // The note's word count, in the title's white and smaller, so a long count fits.
+            if (words != null) {
+                Spacer(Modifier.weight(1f))
+                Text(
+                    String.format(Locale.US, "%,d", words) + if (words == 1) " word" else " words",
+                    color = BoxWords,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                )
+            }
         }
         Spacer(Modifier.height(10.dp))
         MarginSlider("Top", top, 0, 30, inches(top), { top = it; if (equal) bottom = it }, { send() })
@@ -1038,8 +1066,11 @@ private fun BoxTop(title: String, onClose: () -> Unit, after: (@Composable andro
 /**
  * The Font box under the formatting bar (item 70), in the Margins box's look: the built-in
  * fonts, then the fonts added in the Fonts box, each name in its own font, the one in use
- * marked. [picked] is the font at the cursor or of the selected words.
+ * marked. [picked] is the font at the cursor or of the selected words. The star beside the title
+ * (item 65; the designer) shows only the favorite fonts while it is on; a long-press on a font
+ * makes it a favorite or takes that back. They are the same favorites as the Fonts box's.
  */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun FontBox(picked: String, onPick: (String) -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
@@ -1068,14 +1099,36 @@ fun FontBox(picked: String, onPick: (String) -> Unit, onClose: () -> Unit, modif
         families = faces
         fontsRead = true
     }
+    // The favorite fonts, read from the fonts folder; saved there with every change, one save
+    // after the other, also when the box is closed right away.
+    var favorites by remember { mutableStateOf<List<String>>(emptyList()) }
+    var favoritesRead by remember { mutableStateOf(false) }
+    var favoritesOnly by remember { mutableStateOf(false) }
+    val favoriteScope = rememberCoroutineScope()
+    val favoriteSaves = remember { Mutex() }
+    LaunchedEffect(Unit) {
+        favorites = withContext(Dispatchers.IO) { FontStore(context).favorites() }
+        favoritesRead = true
+    }
+    fun toggleFavorite(id: String) {
+        if (!favoritesRead) return
+        val now = if (id in favorites) favorites - id else favorites + id
+        favorites = now
+        favoriteScope.launch {
+            withContext(NonCancellable) {
+                favoriteSaves.withLock { withContext(Dispatchers.IO) { FontStore(context).setFavorites(now) } }
+            }
+        }
+    }
     // The list opens with the font in use in view, in the middle where it can be (the designer;
     // the drawer's Fonts box does the same, ui/FontsBox.kt). Once for each opening, when the
-    // added fonts have been read; picking a font does not move the list.
+    // added fonts have been read, and when the star is tapped; picking a font does not move it.
     val fontScroll = rememberScrollState()
     val fontDensity = LocalDensity.current
-    LaunchedEffect(fontsRead) {
+    LaunchedEffect(fontsRead, favoritesOnly) {
         if (!fontsRead) return@LaunchedEffect
-        val ids = FontStore.BUILT_IN + added.map { it.id }
+        val every = FontStore.BUILT_IN + added.map { it.id }
+        val ids = if (favoritesOnly) favorites.filter { it in every } else every
         val index = ids.indexOf(picked)
         if (index < 0) return@LaunchedEffect
         // Two frames, so the list with the added fonts in it has been measured.
@@ -1105,9 +1158,19 @@ fun FontBox(picked: String, onPick: (String) -> Unit, onClose: () -> Unit, modif
             else -> families[picked] ?: FontFamily.Default
         }
         BoxTop("Font", onClose) {
+            // The star, as the Pen panel's: a light outline when off, violet when on. No fill behind it.
             Box(
                 modifier = Modifier
-                    .padding(start = 12.dp)
+                    .padding(start = 6.dp)
+                    .size(28.dp)
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { favoritesOnly = !favoritesOnly },
+                contentAlignment = Alignment.Center,
+            ) {
+                Canvas(modifier = Modifier.size(22.dp)) { drawFontStar(favoritesOnly) }
+            }
+            Box(
+                modifier = Modifier
+                    .padding(start = 8.dp)
                     .weight(1f)
                     .height(30.dp)
                     .border(1.dp, BoxSub, RoundedCornerShape(6.dp))
@@ -1126,7 +1189,17 @@ fun FontBox(picked: String, onPick: (String) -> Unit, onClose: () -> Unit, modif
         }
         Spacer(Modifier.height(8.dp))
         Column(modifier = Modifier.fillMaxWidth().verticalScroll(fontScroll)) {
-            val rows = FontStore.BUILT_IN.map { it to it } + added.map { it.id to it.name }
+            val every = FontStore.BUILT_IN.map { it to it } + added.map { it.id to it.name }
+            // Only the favorites, in the order they were made favorites; else every font in its usual place.
+            val rows = if (favoritesOnly) favorites.mapNotNull { id -> every.firstOrNull { it.first == id } } else every
+            if (rows.isEmpty() && favoritesRead && fontsRead) {
+                Text(
+                    text = "No favorite fonts yet. Press and hold a font to make it one.",
+                    color = BoxSub,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                )
+            }
             for ((id, name) in rows) {
                 val family = when (id) {
                     "Serif" -> FontFamily.Serif
@@ -1141,10 +1214,19 @@ fun FontBox(picked: String, onPick: (String) -> Unit, onClose: () -> Unit, modif
                         .height(40.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .background(if (on) BoxTrackEmpty else Color.Transparent)
-                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onPick(id) }
+                        .combinedClickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            hapticFeedbackEnabled = false,
+                            onLongClick = { toggleFavorite(id) },
+                            onClick = { onPick(id) },
+                        )
                         .padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    if (id in favorites) {
+                        Icon(SliverIcons.Star, contentDescription = "Favorite", tint = BoxWords, modifier = Modifier.padding(end = 8.dp).size(14.dp))
+                    }
                     Text(
                         text = name,
                         color = BoxWords,
@@ -1159,6 +1241,20 @@ fun FontBox(picked: String, onPick: (String) -> Unit, onClose: () -> Unit, modif
             }
         }
     }
+}
+
+/** The Font box's star on a 24 x 24 grid, drawn as the Pen panel's: an outline, or filled bright violet when [on]. */
+private fun DrawScope.drawFontStar(on: Boolean) {
+    val u = size.width / 24f
+    val p = floatArrayOf(12f, 3.5f, 14.6f, 8.8f, 20.4f, 9.6f, 16.2f, 13.7f, 17.2f, 19.5f, 12f, 16.8f, 6.8f, 19.5f, 7.8f, 13.7f, 3.6f, 9.6f, 9.4f, 8.8f)
+    val star = Path().apply {
+        moveTo(p[0] * u, p[1] * u)
+        for (i in 2 until p.size step 2) lineTo(p[i] * u, p[i + 1] * u)
+        close()
+    }
+    val line = Stroke(1.6f * u, join = androidx.compose.ui.graphics.StrokeJoin.Round)
+    if (on) drawPath(star, BoxViolet)
+    drawPath(star, if (on) BoxViolet else BoxWords, style = line)
 }
 
 /**

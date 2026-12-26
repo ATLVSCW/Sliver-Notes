@@ -130,12 +130,14 @@ internal fun NoteScrollBar(zoom: ZoomState, session: NoteSession, version: Int, 
     // The bar's top as it was last put on the screen, for turning a touch into the area's measures.
     val laidTop = remember { floatArrayOf(0f) }
 
+    // The Right layout (item 58): the bar is at the left edge and grows to the right when held.
+    val leftSide = LayoutSide.left
     Box(Modifier.fillMaxSize()) {
         Box(
             modifier = Modifier
                 .offset {
                     laidTop[0] = top
-                    IntOffset((areaW - inset - restW - reach).roundToInt(), top.roundToInt())
+                    IntOffset((if (leftSide) areaW - inset - restW - reach else inset - reach).roundToInt(), top.roundToInt())
                 }
                 .size(width = REST_W + REACH + REACH, height = BAR_H)
                 .pointerInput(list, tops, track) {
@@ -220,8 +222,8 @@ internal fun NoteScrollBar(zoom: ZoomState, session: NoteSession, version: Int, 
         ) {
             Box(
                 Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(end = REACH)
+                    .align(sided(Alignment.TopEnd))
+                    .sidedPadding(end = REACH)
                     .width(if (held) HELD_W else REST_W)
                     .fillMaxHeight()
                     .background(if (held) heldColor else REST_COLOR, RoundedCornerShape(50)),
@@ -246,7 +248,7 @@ internal fun NoteScrollBar(zoom: ZoomState, session: NoteSession, version: Int, 
                     layout(0, 0) {
                         // Its right end on the bar's right side; under the bar, or above it when
                         // there is no room under.
-                        val x = areaW - inset - placeable.width
+                        val x = if (leftSide) areaW - inset - placeable.width else inset
                         val under = top + barH + textGap
                         val y = if (under + placeable.height <= areaH) under else top - textGap - placeable.height
                         placeable.place(x.roundToInt(), y.roundToInt())

@@ -109,19 +109,27 @@ fun BackupsScreen(
 
     Box(modifier = Modifier.fillMaxSize().background(c.screen).safeDrawingPadding()) {
         Column(modifier = Modifier.fillMaxSize()) {
+            // The Right layout (item 58): the title, then Back with its arrow turned, at the right end.
+            val leftSide = LayoutSide.left
             Row(
                 modifier = Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = if (leftSide) Arrangement.Start else Arrangement.End,
             ) {
+                if (leftSide) {
                 IconButton48(SliverIcons.Back, "Back", c.ink, iconSize = 36.dp, onClick = {
                     if (path.isNotEmpty()) path = path.dropLast(1) else onBack()
                 })
+                }
                 Text(
                     text = path.lastOrNull()?.name ?: "Backups",
                     color = c.title,
                     fontSize = 22.sp,
                     fontWeight = FontWeight.Bold,
                 )
+                if (!leftSide) {
+                    BackTurned48(c.ink, onClick = { if (path.isNotEmpty()) path = path.dropLast(1) else onBack() })
+                }
             }
             Column(
                 modifier = Modifier
@@ -141,8 +149,15 @@ fun BackupsScreen(
                         .padding(horizontal = 16.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    if (leftSide) {
                     Text(text = "Backups", color = c.menuWords, fontSize = 17.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
                     SliverSwitch(backupsOn, onBackupsOn)
+                    } else {
+                        // The switch at the card's left, the word at its right.
+                        SliverSwitch(backupsOn, onBackupsOn)
+                        Spacer(Modifier.weight(1f))
+                        Text(text = "Backups", color = c.menuWords, fontSize = 17.sp, fontWeight = FontWeight.Medium)
+                    }
                 }
                 Spacer(Modifier.height(20.dp))
                 val shown = contents

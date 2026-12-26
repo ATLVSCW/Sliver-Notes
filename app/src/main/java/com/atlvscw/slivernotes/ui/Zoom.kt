@@ -791,19 +791,26 @@ internal fun ZoomPill(state: ZoomState, modifier: Modifier, onFit: () -> Unit) {
     }
     Row(
         modifier = modifier
-            .padding(top = 8.dp, end = 32.dp)
+            // On the Right layout (item 58) the pill is at the top left, clear of the scroll bar there.
+            .sidedPadding(top = 8.dp, end = 32.dp)
             .alpha(fade.value)
             // The size of the reference notes app's pill (the designer: the prototype's 28 tall
             // one "is too small"), measured from two pictures side by side: 44 tall, about
             // 103 wide at three digits.
             .height(44.dp)
             .background(Color(0xFF1E1F24), RoundedCornerShape(22.dp))
-            .padding(start = 13.dp, end = 5.dp),
+            .sidedPadding(start = 13.dp, end = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        // On the Right layout the button is first, at the pill's left end, then the line and the number.
+        val number: @Composable () -> Unit = {
         Text("${(state.zoom * 100f).roundToInt()}%", color = Color(0xFFEDEDF3), fontSize = 20.sp)
+        }
+        val line: @Composable () -> Unit = {
         Box(Modifier.width(1.dp).height(22.dp).background(Color(0xFF5A5B66)))
+        }
+        val button: @Composable () -> Unit = {
         Box(
             modifier = Modifier
                 .size(30.dp)
@@ -812,6 +819,16 @@ internal fun ZoomPill(state: ZoomState, modifier: Modifier, onFit: () -> Unit) {
             contentAlignment = Alignment.Center,
         ) {
             Icon(FitWidth, contentDescription = "Back to 100%", tint = Color(0xFFEDEDF3), modifier = Modifier.size(22.dp))
+        }
+        }
+        if (LayoutSide.left) {
+            number()
+            line()
+            button()
+        } else {
+            button()
+            line()
+            number()
         }
     }
 }

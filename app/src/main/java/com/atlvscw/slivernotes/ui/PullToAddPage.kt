@@ -74,6 +74,9 @@ internal class PullToAdd {
         /** The full pull, as a share of the height of the pages' area (recording: 643 of 1554). */
         const val FULL_PULL = 0.414f
 
+        /** The same in Horizontal, a little shorter (item 87; the designer: easier to pull). */
+        const val FULL_PULL_ACROSS = 0.35f
+
         /** "Release to add page" shows from this share of the full pull, where the pages stop. */
         const val READY = 0.95f
 
