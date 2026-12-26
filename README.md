@@ -23,7 +23,7 @@ Studying. Cover words with tape, then tap to peek.
 
 Record while you write, and play it back right on the page.
 
-Papers. Margins, headers and hanging indents for MLA and APA.
+Papers. Margins, headers and hanging indents for MLA and APA. Save your paper as a .docx, or open a .docx and keep typing.
 
 ## The pens inside
 
@@ -60,11 +60,11 @@ A Highlighter and a Marker.
 20. **Sticky notes:** write or draw inside, fold them small, move them, lock them, change their color. The Lasso works inside an open one and drags handwriting between it and the page.
 21. **Voice recording:** keeps recording while you write, and plays back right on the page. Pause it, rename it, lock it, or save it as an audio file.
 22. **Page panel:** every page as a picture. Drag to reorder, bookmark, add or delete pages. Copy or cut pages and paste them into any note. Pick some pages to share, save or bake just those.
-23. **New page:** pull up past the last page.
+23. **New page:** pull up past the last page. While you type, the next page is added by itself as you near the bottom of the last one.
 24. **Templates:** blank, lined, grid, dots, Cornell, college, staff paper, tablature and your own, with narrow and wide lines and a narrow grid. Note style changes the template, page color and line color of one page or the whole note. Your own templates live in the Sliver Templates folder, inside Sliver Data, with your notes; drop a picture or PDF in there and it is a template.
 25. **Typing:** fonts, sizes and text colors; bold, italic, underline and strikethrough; indents, bullets, numbering and checklists. A paragraph can sit left, centered, right or justified, with both edges straight. The clipboard button has Copy, Paste, Select all and Cut, and pasted text can match your style. A button turns the on-screen keyboard off and on. A plugged in keyboard's usual shortcuts work: Ctrl with B, I, U, L, E, R, J, T, and Ctrl and Enter for a page break.
-26. **Fonts:** add your own fonts and star your favorites. Pick one font, size and color for typing, and another for the names of your notes and folders.
-27. **Papers:** margins, double spacing, a name and page number header, hanging indents and page breaks: everything an MLA or APA paper needs.
+26. **Fonts:** add your own fonts, and press and hold a font to star it as a favorite. In a note, the star in the Font box shows only your favorites. Pick one font, size and color for typing, and another for the names of your notes and folders.
+27. **Papers:** margins, double spacing, a name and page number header, hanging indents and page breaks: everything an MLA or APA paper needs. The Margins box also shows how many words are typed in the note.
 28. **Colors:** a color wheel, an eyedropper, and a quick color bar with your favorite and recent colors.
 29. **Bake:** makes ink part of the page so it can no longer be erased or moved. Bake a whole page from the page panel, or only the handwriting you lassoed with Bake ink.
 
@@ -99,6 +99,7 @@ A Highlighter and a Marker.
 50. **App lock:** a PIN and your fingerprint keep your notes private; the recent apps preview stays blank. It can lock at once, or after 1 or 5 minutes.
 51. **Pointer apps:** taps and pinches sent by an on-screen pointer app work as a finger does: they zoom the page and move pictures and sticky notes.
 52. **If something goes wrong:** should the app ever stop, it shows what happened the next time it opens, with a Copy button.
+53. **Left layout and Right layout:** a switch in the menu flips the app from one to the other, each the mirror of the other, so the menu, buttons and panels sit on the side you like.
 
 ## Working, and still being improved
 
@@ -120,7 +121,7 @@ Typing is still being worked on.
 
 Keeps ready copies of your PDF books on the tablet's storage, up to 4 GB, so they open fast. When that fills up, the copy used longest ago is removed first. Nothing in your notes is lost: that book just takes a moment longer to open the next time.
 
-The first time you open it, you choose a folder. Everything you make is kept there: your notes, folders, Trash, templates and stickers. Each note's backups are kept inside the note. That is a plus: to back up all of it, or move it to another tablet, you just copy that one folder. Sliver Notes has no internet, so there is no cloud copy. If that folder is deleted, everything in it is gone for good, Trash and backups too.
+The first time you open it, you choose a folder. Everything you make is kept there: your notes, folders, Trash, templates and stickers. Each note's backups are kept inside the note. The app's own things (fonts, stickers, templates, favorite pens and colors, and your settings) sit together in one folder there, Sliver Data. That is a plus: to back up all of it, or move it to another tablet, you just copy that one folder. Sliver Notes has no internet, so there is no cloud copy. If that folder is deleted, everything in it is gone for good, Trash and backups too.
 
 Needs Android 15 or newer.
 
