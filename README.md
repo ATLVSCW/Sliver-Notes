@@ -134,6 +134,12 @@ Found a problem or have an idea? Post it in the Issues tab.
 
 Copyright 2026 ATLVSCW.
 
-Free to use, share and change. Never to be sold. [PolyForm Noncommercial License 1.0.0](LICENSE).
+Free to use, share and change. Never to be sold. [MIT License with the Commons Clause](LICENSE).
+
+1. Whatever you make with this app is yours: art, pictures, diagrams, anything. You may use it for whatever purpose you want. I have zero intention of controlling that. Just do no harm.
+2. Absolutely no one is allowed to modify this app in any way that adds analytics, tracking, or data collection.
+3. No one is allowed to change this app up and sell it as their own.
+
+The full wording is in the [LICENSE](LICENSE) file.
 
 Built with AndroidX and Jetpack Compose, PdfBox-Android, Material Design Icons and Protocol Buffers, each under its own license.

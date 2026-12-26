@@ -76,5 +76,5 @@ It has no internet access at all. Nothing leaves your tablet.
 
 ## About
 
-53. **License:** free to use, share and change, but not to sell, under the PolyForm Noncommercial License 1.0.0.
+53. **License:** free to use, share and change, but not to sell, under the MIT License with the Commons Clause.
 54. **Built with:** AndroidX and Jetpack Compose, PdfBox-Android and Material Design Icons (Apache License 2.0), and Protocol Buffers (BSD License).
