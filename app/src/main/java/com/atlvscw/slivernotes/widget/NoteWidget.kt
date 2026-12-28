@@ -12,11 +12,13 @@ import android.os.Bundle
 import android.util.Log
 import android.view.View
 import android.widget.RemoteViews
+import androidx.compose.ui.graphics.toArgb
 import com.atlvscw.slivernotes.MainActivity
 import com.atlvscw.slivernotes.R
 import com.atlvscw.slivernotes.note.InkPages
 import com.atlvscw.slivernotes.note.NoteExport
 import com.atlvscw.slivernotes.note.NoteSession
+import com.atlvscw.slivernotes.ui.SliverColors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -301,8 +303,12 @@ class NoteWidget : AppWidgetProvider() {
                 android.R.id.background,
                 PendingIntent.getActivity(context, id, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE),
             )
+            // A locked note (item 735): only a lock shows, and nothing of the note is read. The tap
+            // above opens the app at the note's password box.
+            val locked = NoteSession.isLocked(context, com.atlvscw.slivernotes.note.NoteDocs.uri(Uri.parse(t.tree), t.doc))
             val picture = try {
-                pagePicture(context, t, manager.getAppWidgetOptions(id), id)
+                if (locked) lockPicture(context, manager.getAppWidgetOptions(id))
+                else pagePicture(context, t, manager.getAppWidgetOptions(id), id)
             } catch (e: Exception) {
                 Log.w("SliverNotes", "A note widget could not be drawn", e)
                 null
@@ -321,6 +327,61 @@ class NoteWidget : AppWidgetProvider() {
             views.setViewVisibility(R.id.widget_page, View.GONE)
             views.setViewVisibility(R.id.widget_message, View.VISIBLE)
             views.setTextViewText(R.id.widget_message, text)
+        }
+
+        /**
+         * A locked note's widget: the widget's own gray with a filled lock in the app's purple in
+         * its middle, the same lock as on the note's tile. Its own copy of the sizes below.
+         */
+        private fun lockPicture(context: Context, options: Bundle): Bitmap {
+            val density = context.resources.displayMetrics.density
+            val wDp = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0).takeIf { it > 0 } ?: 160
+            val hDp = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0).takeIf { it > 0 } ?: 160
+            val widthPx = min(MAX_WIDTH_PX, max(1, (wDp * density).roundToInt()))
+            val heightPx = max(1, (widthPx * hDp.toFloat() / wDp).roundToInt())
+            val out = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
+            val canvas = android.graphics.Canvas(out)
+            canvas.drawColor(context.getColor(R.color.home_silver))
+            // The lock is drawn on a 24 by 24 grid, a little over a third of the widget's short
+            // side as on the tile, and never bigger than 72 dp.
+            val size = min(min(widthPx, heightPx) * 0.36f, 72f * widthPx / wDp)
+            canvas.translate((widthPx - size) / 2f, (heightPx - size) / 2f)
+            canvas.scale(size / 24f, size / 24f)
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+            paint.color = SliverColors.SliverPurple.toArgb()
+            // The bar: a line over the body.
+            val bar = android.graphics.Path().apply {
+                moveTo(8f, 11f); lineTo(8f, 7.5f)
+                cubicTo(8f, 5f, 9.8f, 3f, 12f, 3f)
+                cubicTo(14.2f, 3f, 16f, 5f, 16f, 7.5f)
+                lineTo(16f, 11f)
+            }
+            paint.style = android.graphics.Paint.Style.STROKE
+            paint.strokeWidth = 2.4f
+            canvas.drawPath(bar, paint)
+            // The body, with the keyhole left open.
+            val body = android.graphics.Path().apply {
+                fillType = android.graphics.Path.FillType.EVEN_ODD
+                moveTo(6.5f, 10f); lineTo(17.5f, 10f)
+                cubicTo(18.3f, 10f, 19f, 10.7f, 19f, 11.5f)
+                lineTo(19f, 19.5f)
+                cubicTo(19f, 20.3f, 18.3f, 21f, 17.5f, 21f)
+                lineTo(6.5f, 21f)
+                cubicTo(5.7f, 21f, 5f, 20.3f, 5f, 19.5f)
+                lineTo(5f, 11.5f)
+                cubicTo(5f, 10.7f, 5.7f, 10f, 6.5f, 10f)
+                close()
+                moveTo(12f, 13.6f)
+                cubicTo(11.1f, 13.6f, 10.4f, 14.3f, 10.4f, 15.2f)
+                cubicTo(10.4f, 15.8f, 10.7f, 16.3f, 11.2f, 16.6f)
+                lineTo(11.2f, 18.2f); lineTo(12.8f, 18.2f); lineTo(12.8f, 16.6f)
+                cubicTo(13.3f, 16.3f, 13.6f, 15.8f, 13.6f, 15.2f)
+                cubicTo(13.6f, 14.3f, 12.9f, 13.6f, 12f, 13.6f)
+                close()
+            }
+            paint.style = android.graphics.Paint.Style.FILL
+            canvas.drawPath(body, paint)
+            return out
         }
 
         /**

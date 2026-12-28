@@ -17,7 +17,7 @@ object NoteFormat {
     const val FORMAT_VERSION = 1
 
     /** The highest minReaderVersion this app can edit (section 10 rule 3). */
-    const val SUPPORTED_VERSION = 3
+    const val SUPPORTED_VERSION = 4
 
     /**
      * The minReaderVersion of a note that holds a Paintbrush stroke cut down to its parts
@@ -32,8 +32,20 @@ object NoteFormat {
      */
     const val MIXED_PARTS_VERSION = 3
 
+    /**
+     * The minReaderVersion in the readable manifest of a locked note (item 735): a version before
+     * it cannot open the note's pieces, and opens it read only as one blank page.
+     */
+    const val LOCKED_VERSION = 4
+
     const val MIMETYPE_ENTRY = "mimetype"
     const val MANIFEST_ENTRY = "manifest.json"
+
+    /**
+     * Where the real list of contents of a locked note sits when its pieces go by random names
+     * (item 750). The same in every such note, so it tells nothing of the note.
+     */
+    const val LOCKED_LIST_ENTRY = "locked/list"
 
     fun pageEntry(pageId: String) = "pages/$pageId.pb"
     fun thumbEntry(pageId: String) = "cache/thumbs/$pageId.webp"
@@ -54,6 +66,16 @@ object NoteFormat {
 
     /** Section 3: a random UUID v4 as 32 lowercase hex characters, no dashes. */
     fun newPageId(): String = UUID.randomUUID().toString().replace("-", "")
+
+    /**
+     * The random name a scrambled piece of a locked note is stored by, without its folder
+     * (item 750): 32 lowercase hex characters from the secure random. It says nothing of what
+     * the piece is.
+     */
+    fun newLockedId(): String {
+        val bytes = ByteArray(16).also { random.nextBytes(it) }
+        return bytes.joinToString("") { "%02x".format(it) }
+    }
 
     /** Section 3: object IDs are random 64-bit numbers. */
     fun newItemId(): Long = random.nextLong()
@@ -401,9 +423,51 @@ class Manifest private constructor(val json: JSONObject) {
 
     fun copy(): Manifest = Manifest(JSONObject(json.toString()))
 
+    /**
+     * In the real list of contents of a locked note whose pieces go by random names (item 750):
+     * each piece's own name, with the random name it is stored by. Null for any other note.
+     */
+    fun lockNames(): JSONObject? = json.optJSONObject(LOCK_NAMES)
+
+    /** Sets the names of [lockNames]; null takes them out. */
+    fun setLockNames(names: JSONObject?) {
+        if (names == null) json.remove(LOCK_NAMES) else json.put(LOCK_NAMES, names)
+    }
+
+    /** True in the readable manifest of a locked note. */
+    val locked: Boolean get() = json.optBoolean("locked", false)
+
+    /**
+     * The readable manifest of a locked note, made from the real one at every save (item 735).
+     * It says the note is locked and keeps only what shows without the password: the star and
+     * the look of the name. When the note was made, when it was last changed and what saved it
+     * are left out (item 750); the real list keeps them. Its one page, [pageId], is a blank that
+     * has no page file, so a version that does not know of locks shows an empty page it cannot
+     * change.
+     */
+    fun lockedCover(pageId: String, emptyHash: String): Manifest {
+        val out = JSONObject()
+        out.put("format", "sliver-note")
+        out.put("formatVersion", json.optInt("formatVersion", NoteFormat.FORMAT_VERSION))
+        out.put("minReaderVersion", NoteFormat.LOCKED_VERSION)
+        out.put("locked", true)
+        for (key in listOf("nameFont", "nameColor")) {
+            if (json.has(key)) out.put(key, json.get(key))
+        }
+        out.put("starred", starred)
+        out.put("cover", JSONObject().put("kind", "firstPage"))
+        out.put("view", JSONObject().put("pageId", pageId).put("offsetY", 0.0).put("zoom", 1.0))
+        out.put("pages", JSONArray().put(newPageEntry(pageId, emptyHash)))
+        out.put("assets", JSONObject())
+        out.put("ext", JSONObject())
+        return Manifest(out)
+    }
+
     fun toBytes(): ByteArray = json.toString(2).toByteArray(Charsets.UTF_8)
 
     companion object {
+        private const val LOCK_NAMES = "names"
+
         fun parse(bytes: ByteArray): Manifest {
             val json = try {
                 JSONObject(String(bytes, Charsets.UTF_8).removePrefix("﻿"))

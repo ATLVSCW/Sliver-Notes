@@ -557,6 +557,25 @@ fun NoteScreen(
     var exportProgress by remember { mutableStateOf<String?>(null) }
     var printing by remember { mutableStateOf(false) }
     var deleteNoteAsk by remember { mutableStateOf(false) }
+    // A locked note (item 735): the password this note is opened with (in memory only), the
+    // Enter password box and its "Wrong password" line, the Lock note box, a locked note's small
+    // menu, and the count shown while a note is being locked.
+    var notePassword by remember { mutableStateOf<String?>(null) }
+    var passwordAsk by remember { mutableStateOf(false) }
+    var passwordWrong by remember { mutableStateOf(false) }
+    var passwordBusy by remember { mutableStateOf(false) }
+    var openTry by remember { mutableIntStateOf(0) }
+    var lockBox by remember { mutableStateOf(false) }
+    var lockOptions by remember { mutableStateOf(false) }
+    var lockProgress by remember { mutableStateOf<String?>(null) }
+    // The two boxes of a locked note's small menu, their "Wrong password" line, and the words
+    // over the count ("Locking note" or "Unlocking note").
+    var unlockBox by remember { mutableStateOf(false) }
+    var changeBox by remember { mutableStateOf(false) }
+    var lockBoxWrong by remember { mutableStateOf(false) }
+    var lockBoxBusy by remember { mutableStateOf(false) }
+    var lockProgressTitle by remember { mutableStateOf("Locking note") }
+    val lockStop = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
     var addToHomeAsk by remember { mutableStateOf(false) }
 
     /**
@@ -579,6 +598,7 @@ fun NoteScreen(
             var done = false
             try {
                 val dir = ExportRun.freshDir(context)
+                s.wipeWithNote(dir)
                 val made = ExportRun.make(context, s, kind, pages, dir, "", docxProps) { words ->
                     scope.launch { if (exportJob != null) exportProgress = words }
                 }
@@ -801,15 +821,42 @@ fun NoteScreen(
         }
     }
 
-    LaunchedEffect(tree, docId) {
+    LaunchedEffect(tree, docId, openTry) {
+        // A locked note (item 735) opens with its password: the one just typed, or the one this
+        // note was opened with before the screen was built again.
+        val given = notePassword ?: OpenLockedNote.passwordFor(tree, docId)
         try {
-            val s = NoteSession.open(context, tree, docId, parentDocId, viewOnly = readOnly)
+            val s = NoteSession.open(context, tree, docId, parentDocId, viewOnly = readOnly, password = given)
             s.openMessages.forEach(::toast)
             s.openMessages.clear()
             shownTitle = s.title
             shownTitleFont = s.nameFont
             shownTitleColor = s.nameColor
+            if (s.locked && given != null) {
+                notePassword = given
+                OpenLockedNote.keep(tree, docId, given)
+            }
+            passwordAsk = false
+            passwordWrong = false
+            passwordBusy = false
             session = s
+        } catch (e: java.io.IOException) {
+            if (e !is com.atlvscw.slivernotes.note.NoteLockedException && e !is com.atlvscw.slivernotes.note.WrongPasswordException) {
+                toast("This note could not be opened.")
+                onClose()
+                return@LaunchedEffect
+            }
+            // A locked note with no password yet, or a wrong one: the Enter password box.
+            notePassword = null
+            OpenLockedNote.forget()
+            if (shownTitle.isEmpty()) {
+                shownTitle = withContext(Dispatchers.IO) {
+                    com.atlvscw.slivernotes.note.NoteDocs.displayName(context, com.atlvscw.slivernotes.note.NoteDocs.uri(tree, docId))
+                }?.removeSuffix(com.atlvscw.slivernotes.note.NoteDocs.EXTENSION) ?: ""
+            }
+            passwordWrong = e is com.atlvscw.slivernotes.note.WrongPasswordException
+            passwordBusy = false
+            passwordAsk = true
         } catch (_: Exception) {
             toast("This note could not be opened.")
             onClose()
@@ -839,11 +886,143 @@ fun NoteScreen(
         }
     }
 
+    // "Lock note" (item 735): the note is saved and closed, its file is made into a locked one
+    // and checked piece by piece, and the note opens again with the password just typed. If
+    // anything fails the file is as it was and the note opens again as before.
+    fun lockNote(password: String) {
+        val s = session ?: return
+        if (lockProgress != null || saving || s.readOnly || s.locked || password.isEmpty()) return
+        // What is being typed goes onto its page before the note is saved (hard rule A2).
+        typeEdit?.end()
+        lockStop.set(false)
+        lockProgressTitle = "Locking note"
+        lockProgress = "Saving"
+        scope.launch {
+            pictureEdit?.audio?.finish()
+            if (s.hasChanges()) {
+                when (val r = s.repack()) {
+                    is RepackResult.SavedAsCopy -> toast(r.message)
+                    is RepackResult.Failed -> toast(r.message)
+                    else -> Unit
+                }
+            }
+            // Not saved, or saved under another name: nothing is locked.
+            if (s.hasChanges() || s.docId != docId) {
+                lockProgress = null
+                return@launch
+            }
+            session = null
+            s.close()
+            InkPages.closed(s.inkKey)
+            InkHistory.closed(s.inkKey)
+            PageThumbs.closed(s.inkKey)
+            val result = com.atlvscw.slivernotes.note.LockConvert.lock(
+                context, tree, docId, parentDocId, password,
+                onPiece = { done, total -> scope.launch { if (lockProgress != null) lockProgress = "$done of $total" } },
+                stop = { lockStop.get() },
+            )
+            when (result) {
+                is com.atlvscw.slivernotes.note.LockConvert.Result.Locked -> {
+                    notePassword = password
+                    // Its Home screen widgets show the lock from now on, not the first page.
+                    com.atlvscw.slivernotes.widget.NoteWidget.noteChanged(context, docId)
+                }
+                is com.atlvscw.slivernotes.note.LockConvert.Result.Failed -> toast(result.message)
+                else -> Unit
+            }
+            lockProgress = null
+            openTry++
+        }
+    }
+
+    // "Unlock note" (item 735), lockNote the other way: the note is saved and closed, its file
+    // is made into one with no lock and checked piece by piece, and the note opens again with no
+    // password. If anything fails the file is as it was and the note opens again, still locked.
+    fun unlockNote(password: String) {
+        val s = session ?: return
+        if (lockProgress != null || saving || s.readOnly || !s.locked || password.isEmpty()) return
+        typeEdit?.end()
+        lockStop.set(false)
+        lockProgressTitle = "Unlocking note"
+        lockProgress = "Saving"
+        scope.launch {
+            pictureEdit?.audio?.finish()
+            if (s.hasChanges()) {
+                when (val r = s.repack()) {
+                    is RepackResult.SavedAsCopy -> toast(r.message)
+                    is RepackResult.Failed -> toast(r.message)
+                    else -> Unit
+                }
+            }
+            // Not saved, or saved under another name: nothing is unlocked.
+            if (s.hasChanges() || s.docId != docId) {
+                lockProgress = null
+                return@launch
+            }
+            session = null
+            s.close()
+            InkPages.closed(s.inkKey)
+            InkHistory.closed(s.inkKey)
+            PageThumbs.closed(s.inkKey)
+            val result = com.atlvscw.slivernotes.note.LockConvert.unlock(
+                context, tree, docId, parentDocId, password,
+                onPiece = { done, total -> scope.launch { if (lockProgress != null) lockProgress = "$done of $total" } },
+                stop = { lockStop.get() },
+            )
+            when (result) {
+                is com.atlvscw.slivernotes.note.LockConvert.Result.Unlocked -> {
+                    notePassword = null
+                    OpenLockedNote.forget()
+                    // Its Home screen widgets show the first page again, not the lock.
+                    com.atlvscw.slivernotes.widget.NoteWidget.noteChanged(context, docId)
+                }
+                is com.atlvscw.slivernotes.note.LockConvert.Result.Failed -> toast(result.message)
+                else -> Unit
+            }
+            lockProgress = null
+            openTry++
+        }
+    }
+
+    // "Change password" (item 735): the note stays open. Its key is put under the new password
+    // and the note is saved at once, so the file opens with the new one from then on.
+    fun changeNotePassword(old: String, new: String) {
+        val s = session ?: return
+        if (lockBoxBusy || lockProgress != null || saving || s.readOnly || !s.locked) return
+        typeEdit?.end()
+        lockBoxBusy = true
+        scope.launch {
+            val changed = try {
+                s.changePassword(old, new)
+            } catch (e: Exception) {
+                false
+            }
+            if (!changed) {
+                lockBoxWrong = true
+                lockBoxBusy = false
+                return@launch
+            }
+            notePassword = new
+            OpenLockedNote.keep(tree, docId, new)
+            when (val r = s.repack()) {
+                is RepackResult.SavedAsCopy -> toast(r.message)
+                is RepackResult.Failed -> toast(r.message)
+                else -> toast("Password changed")
+            }
+            lockBoxBusy = false
+            lockBoxWrong = false
+            changeBox = false
+            moreMenu = false
+        }
+    }
+
     // Back saves and leaves (item 4). With changes, the arrow turns into the save symbol while the
     // file is written and checked; with none, the note closes right away.
     // [after] runs once the note is saved and closed, before the screen goes (Delete, item 84).
     fun leave(after: (suspend (NoteSession) -> Unit)? = null) {
-        if (saving) return
+        if (saving || lockProgress != null) return
+        // Leaving a locked note: its password is no longer kept (item 735).
+        OpenLockedNote.forget()
         val s = session ?: return onClose()
         // What is being typed goes onto its page before the note is saved (hard rule A2).
         typeEdit?.end()
@@ -2104,6 +2283,16 @@ fun NoteScreen(
             },
             // The box opens beside the menu, which stays open behind it (the designer).
             onScrollDirection = { if (s != null) scrollBox = true },
+            locked = s?.locked == true,
+            // The Lock note box, or a locked note's small menu, opens beside the menu, which
+            // stays open behind it.
+            onLock = {
+                if (s != null && !s.readOnly) {
+                    if (s.locked) lockOptions = true else lockBox = true
+                } else {
+                    moreMenu = false
+                }
+            },
             onDelete = {
                 // A starred note cannot be deleted; it must be unstarred first (the designer).
                 if (s != null && !s.readOnly && !s.starred) {
@@ -2128,6 +2317,77 @@ fun NoteScreen(
             )
         }
     }
+    // A locked note (item 735): the Lock note box, the small menu of a locked note, the count
+    // while a note is being locked, and the Enter password box before a locked note opens.
+    if (lockBox) {
+        LockNoteBox(
+            onLock = { password ->
+                lockBox = false
+                moreMenu = false
+                lockNote(password)
+            },
+            onClose = { lockBox = false },
+        )
+    }
+    if (lockOptions) {
+        LockOptionsMenu(
+            onUnlock = { lockOptions = false; lockBoxWrong = false; unlockBox = true },
+            onChange = { lockOptions = false; lockBoxWrong = false; changeBox = true },
+            onClose = { lockOptions = false },
+        )
+    }
+    if (unlockBox) {
+        UnlockNoteBox(
+            wrong = lockBoxWrong,
+            busy = lockBoxBusy,
+            onUnlock = { password ->
+                val s = session
+                if (s != null && !lockBoxBusy) {
+                    lockBoxBusy = true
+                    scope.launch {
+                        val right = s.isPassword(password)
+                        lockBoxBusy = false
+                        if (right) {
+                            lockBoxWrong = false
+                            unlockBox = false
+                            moreMenu = false
+                            unlockNote(password)
+                        } else {
+                            lockBoxWrong = true
+                        }
+                    }
+                }
+            },
+            onClose = { unlockBox = false },
+        )
+    }
+    if (changeBox) {
+        ChangePasswordBox(
+            wrong = lockBoxWrong,
+            busy = lockBoxBusy,
+            onChange = { old, new -> changeNotePassword(old, new) },
+            onClose = { changeBox = false },
+        )
+    }
+    lockProgress?.let { SavingBox(lockProgressTitle, it) { lockStop.set(true) } }
+    if (passwordAsk) {
+        LockPasswordBox(
+            wrong = passwordWrong,
+            busy = passwordBusy,
+            onOpen = { password ->
+                passwordBusy = true
+                notePassword = password
+                openTry++
+            },
+            onCancel = {
+                OpenLockedNote.forget()
+                onClose()
+            },
+            clearOnWrong = true,
+        )
+    }
+    // The recent apps screen shows no picture of a locked note.
+    LockedRecents(passwordAsk || session?.locked == true)
     // The .docx properties box: Save goes on to the system's save screen with what it set.
     docxAsk?.let { pages ->
         DocxBox(

@@ -57,6 +57,68 @@ object NoteIO {
         post { PdfAssets.trim(app, sessions.values.flatMapTo(HashSet()) { it.usedPdfs }) }
     }
 
+    /**
+     * Where a locked note's pictures, PDFs, recordings and fonts are kept unscrambled while it is
+     * open, one folder per open note, in app storage that Android never backs up. Emptied when
+     * the note closes, at every start of the app, and by [LockedScratchJob].
+     */
+    fun lockedRoot(context: Context) = File(context.noBackupFilesDir, "locked")
+
+    /** Pictures and pages copied out of a locked note, to paste while the app is open. */
+    fun lockedClip(context: Context) = File(lockedRoot(context), LOCKED_CLIP)
+
+    private const val LOCKED_CLIP = "clip"
+    internal const val LOCKED_IMPORTS = "imports.txt"
+    private const val LOCKED_WIPE_JOB = 735001
+    private const val LOCKED_WIPE_AFTER_MS = 15L * 60 * 1000
+
+    /** The scratch folders of the locked notes that are open now, by path. */
+    internal val lockedOpen: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /**
+     * Empties the locked notes' scratch area: every folder there but those of notes open now, and
+     * the copied pictures and pages once no locked note is open. Nothing else is touched: not a
+     * note with no lock, and no note's working folder of unsaved changes.
+     */
+    fun wipeLockedScratch(context: Context) {
+        val dirs = lockedRoot(context).listFiles() ?: return
+        for (dir in dirs) {
+            if (dir.path in lockedOpen) continue
+            if (dir.name == LOCKED_CLIP && lockedOpen.isNotEmpty()) continue
+            wipeScratch(context, dir)
+        }
+    }
+
+    /**
+     * Removes one scratch folder, and with it the files a locked note took in while it was open
+     * that the app had first set down in its cache (a picture, a PDF, a recording).
+     */
+    internal fun wipeScratch(context: Context, dir: File) {
+        try {
+            val cache = context.cacheDir.path + File.separator
+            File(dir, LOCKED_IMPORTS).takeIf { it.exists() }?.readLines()?.forEach { path ->
+                if (path.startsWith(cache) && path.length > cache.length) File(path).deleteRecursively()
+            }
+        } catch (e: Exception) {
+            Log.w("SliverNotes", "A locked note's taken in files could not be listed", e)
+        }
+        dir.deleteRecursively()
+    }
+
+    /** Has Android run [LockedScratchJob] in about 15 minutes, even if the app is closed by then. */
+    fun scheduleLockedWipe(context: Context) {
+        try {
+            val scheduler = context.getSystemService(android.app.job.JobScheduler::class.java) ?: return
+            val job = android.app.job.JobInfo.Builder(
+                LOCKED_WIPE_JOB,
+                android.content.ComponentName(context, LockedScratchJob::class.java),
+            ).setMinimumLatency(LOCKED_WIPE_AFTER_MS).setOverrideDeadline(LOCKED_WIPE_AFTER_MS + 5L * 60 * 1000).build()
+            scheduler.schedule(job)
+        } catch (e: Exception) {
+            Log.w("SliverNotes", "The locked notes' cleanup could not be set", e)
+        }
+    }
+
     /** Repacks every open note with changes, with nothing shown (section 7, notes on repacking 1). */
     fun repackOpenNotesInBackground() {
         for (s in sessions.values) post { s.repackNow() }
@@ -69,6 +131,34 @@ object NoteIO {
             .mapNotNull { Recovery.recover(context.applicationContext, it) }
     }
 }
+
+/**
+ * The cleanup Android runs about 15 minutes after a locked note was opened, even when the app
+ * has been closed: it empties the locked notes' scratch area ([NoteIO.wipeLockedScratch]). A
+ * locked note still open then is left alone and the cleanup is set again.
+ */
+class LockedScratchJob : android.app.job.JobService() {
+    override fun onStartJob(params: android.app.job.JobParameters?): Boolean {
+        val app = applicationContext
+        NoteIO.post {
+            try {
+                NoteIO.wipeLockedScratch(app)
+            } finally {
+                jobFinished(params, false)
+                if (NoteIO.lockedOpen.isNotEmpty()) NoteIO.scheduleLockedWipe(app)
+            }
+        }
+        return true
+    }
+
+    override fun onStopJob(params: android.app.job.JobParameters?): Boolean = true
+}
+
+/** A locked note was opened with no password given. */
+class NoteLockedException : IOException("This note is locked")
+
+/** The password given is not the one the note was locked with. */
+class WrongPasswordException : IOException("Wrong password")
 
 /** What happened when a note was packed back into its file. */
 sealed class RepackResult {
@@ -93,6 +183,8 @@ internal class Journal(
      * every other time.
      */
     var appendBase: Long = -1L,
+    /** The note is a locked note: its working folder is scrambled and waits for the password. */
+    val locked: Boolean = false,
 ) {
     fun write(dir: File) {
         val json = JSONObject()
@@ -105,6 +197,7 @@ internal class Journal(
             .put("manifestSha256", manifestSha)
             .put("replacing", replacing)
             .put("appendBase", appendBase)
+        if (locked) json.put("locked", true)
         writeAtomic(File(dir, FILE), json.toString().toByteArray(Charsets.UTF_8))
     }
 
@@ -122,6 +215,7 @@ internal class Journal(
                 manifestSha = json.optString("manifestSha256"),
                 replacing = json.optBoolean("replacing", false),
                 appendBase = json.optLong("appendBase", -1L),
+                locked = json.optBoolean("locked", false),
             )
         } catch (_: Exception) {
             null
@@ -238,6 +332,500 @@ class NoteSession private constructor(
     /** Pages (ID and hash) already kept by a backup made while the note is open. */
     private val workBackupKeys = HashSet<String>()
 
+    // ---- A locked note (item 735) ----
+    //
+    // A locked note's pieces sit under locked/ in its file, scrambled with the note's key, and its
+    // working folder holds every change scrambled the same way. A note with no lock takes the
+    // plain branch of each function below, which is what the code did before there were locks.
+
+    /** The note's lock piece; null for a note with no lock. */
+    private var lockHeader: NoteLock.Header? = null
+
+    /** The note's key, held only while the note is open. */
+    private var lockKey: NoteLock.Key? = null
+
+    /** The password [open] was given, until it has been used. */
+    private var givenPassword: String? = null
+
+    /** Where this open locked note's pictures, PDFs, recordings and fonts are kept unscrambled. */
+    private var scratchDir: File? = null
+
+    /** True for a locked note. */
+    val locked: Boolean get() = lockHeader != null
+
+    private fun key(): NoteLock.Key = lockKey ?: throw NoteLockException("The note is locked")
+
+    private fun lockedName(name: String) = NoteLock.LOCKED_FOLDER + name
+
+    // A note locked with random names (item 750): each scrambled piece is stored by a random
+    // name, and which name is which piece is written in the real list of contents, which only
+    // the password opens. A note locked before that keeps its pieces under locked/ plus their
+    // own names, and every function below reads both.
+
+    /**
+     * The name the piece [name] is stored by in the note file: for a note with random names,
+     * the one its list of contents gives, or null when it lists none.
+     */
+    private fun outerName(name: String): String? {
+        val names = manifest.lockNames() ?: return lockedName(name)
+        return names.optString(name).takeIf { it.isNotEmpty() }?.let { NoteLock.LOCKED_FOLDER + it }
+    }
+
+    /** The real list of contents of the locked note in [reader], whichever way it was locked. */
+    private fun realListEntry(reader: ZipReader): ZipEntryInfo? =
+        reader.entry(NoteFormat.LOCKED_LIST_ENTRY) ?: reader.entry(lockedName(NoteFormat.MANIFEST_ENTRY))
+
+    /**
+     * The name a new file of the note is scrambled under in the working folder. With random
+     * names it is picked now and written into the list of contents, which the caller saves
+     * right after, because the file is later stored into the note as it is.
+     */
+    private fun workAssetName(name: String): String {
+        val names = manifest.lockNames() ?: return lockedName(name)
+        var id = names.optString(name)
+        if (id.isEmpty()) {
+            id = NoteFormat.newLockedId()
+            names.put(name, id)
+        }
+        return NoteLock.LOCKED_FOLDER + id
+    }
+
+    /** Opens the note's key with the password [open] was given, and sets up its scratch folder. */
+    private fun unlockWith(header: NoteLock.Header) {
+        val password = givenPassword ?: throw NoteLockedException()
+        givenPassword = null
+        val key = NoteLock.unlock(header, password) ?: throw WrongPasswordException()
+        lockHeader = header
+        lockKey = key
+        val dir = File(NoteIO.lockedRoot(app), "${workDir.name}-${java.util.UUID.randomUUID().toString().take(8)}")
+        scratchDir = dir
+        NoteIO.lockedOpen += dir.path
+        dir.mkdirs()
+        NoteIO.scheduleLockedWipe(app)
+    }
+
+    /** For a locked note that is already open: throws unless [password] is its password. */
+    private fun checkPassword(password: String?) {
+        val header = lockHeader ?: return
+        val given = password ?: throw NoteLockedException()
+        (NoteLock.unlock(header, given) ?: throw WrongPasswordException()).wipe()
+    }
+
+    /** True when [password] is this open locked note's password. Takes about half a second. */
+    suspend fun isPassword(password: String): Boolean = withContext(NoteIO.dispatcher) {
+        val header = lockHeader ?: return@withContext false
+        val opened = NoteLock.unlock(header, password) ?: return@withContext false
+        opened.wipe()
+        true
+    }
+
+    /**
+     * "Change password" for this open locked note: the note's own key is kept under [new] in
+     * place of [old], so no piece of the note is scrambled again. False when [old] is not the
+     * password, and nothing is changed then. The new lock piece is written at the next save,
+     * which the caller runs right after; until then it waits in the working folder.
+     */
+    suspend fun changePassword(old: String, new: String): Boolean = withContext(NoteIO.dispatcher) {
+        val header = lockHeader ?: throw NoteLockException("The note is not locked")
+        if (readOnly || new.isEmpty()) return@withContext false
+        val opened = NoteLock.unlock(header, old) ?: return@withContext false
+        opened.wipe()
+        val next = NoteLock.wrap(key(), new, NoteLock.tuneRounds())
+        writeAtomic(File(workDir, NoteLock.LOCK_ENTRY), next.toJson().toByteArray(Charsets.UTF_8))
+        lockHeader = next
+        givenPassword = new
+        // The list of contents goes into the working folder too, so the folder counts as holding
+        // a change if the app is closed before the save.
+        writeWork(NoteFormat.MANIFEST_ENTRY, manifest.toBytes())
+        dirty = true
+        true
+    }
+
+    /** The note is being left: its scratch folder is emptied and its key forgotten. */
+    private fun lockedClose() {
+        givenPassword = null
+        scratchDir?.let {
+            NoteIO.lockedOpen.remove(it.path)
+            NoteIO.wipeScratch(app, it)
+        }
+        scratchDir = null
+        lockKey?.wipe()
+        lockKey = null
+    }
+
+    /** The piece [name] in the note file: for a locked note, the scrambled one. */
+    private fun pieceEntry(reader: ZipReader, name: String): ZipEntryInfo? = when {
+        !locked -> reader.entry(name)
+        name == NoteFormat.MANIFEST_ENTRY -> realListEntry(reader)
+        else -> outerName(name)?.let { reader.entry(it) }
+    }
+
+    /** The bytes of a small piece of the note file, unscrambled for a locked note. */
+    private fun pieceRead(reader: ZipReader, entry: ZipEntryInfo): ByteArray {
+        val raw = reader.read(entry)
+        return if (locked) NoteLock.open(key(), entry.name, raw) else raw
+    }
+
+    /** Saves [bytes] as [name] in the working folder, scrambled for a locked note. */
+    private fun writeWork(name: String, bytes: ByteArray) {
+        writeAtomic(File(workDir, name), if (locked) NoteLock.seal(key(), lockedName(name), bytes) else bytes)
+    }
+
+    /** The bytes of [name] in the working folder, unscrambled for a locked note. */
+    private fun readWork(name: String): ByteArray {
+        val raw = File(workDir, name).readBytes()
+        return if (locked) NoteLock.open(key(), lockedName(name), raw) else raw
+    }
+
+    /** What stands for the manifest in the journal: for a locked note, its scrambled bytes as they are. */
+    private fun manifestMark(reader: ZipReader, locked: Boolean): String {
+        val entry = if (locked) realListEntry(reader) else reader.entry(NoteFormat.MANIFEST_ENTRY)
+        return NoteFormat.sha256(reader.read(entry!!))
+    }
+
+    private fun lockedBackupTimes(reader: ZipReader): List<String> {
+        manifest.lockNames()?.let { names ->
+            // Random names: the backups are the ones the list of contents names.
+            val out = ArrayList<String>()
+            for (n in names.keys()) {
+                if (!n.startsWith("backups/") || !n.endsWith("/manifest.json")) continue
+                val t = n.removePrefix("backups/").removeSuffix("/manifest.json")
+                if (t.contains('/') || Backups.millis(t) == null) continue
+                if (reader.entry(NoteLock.LOCKED_FOLDER + names.optString(n)) != null) out += t
+            }
+            return out.sorted()
+        }
+        val prefix = lockedName("backups/")
+        return reader.entries.mapNotNull { e ->
+            val n = e.name
+            if (!n.startsWith(prefix) || !n.endsWith("/manifest.json")) return@mapNotNull null
+            n.removePrefix(prefix).removeSuffix("/manifest.json").takeIf { !it.contains('/') && Backups.millis(it) != null }
+        }.sorted()
+    }
+
+    /** Backup times in the note file, oldest first. */
+    private fun backupTimes(reader: ZipReader): List<String> =
+        if (locked) lockedBackupTimes(reader) else Backups.times(reader)
+
+    private fun lockedBackupManifests(reader: ZipReader): Map<String, Manifest> {
+        val out = LinkedHashMap<String, Manifest>()
+        for (t in lockedBackupTimes(reader)) {
+            val e = pieceEntry(reader, Backups.manifestEntry(t)) ?: continue
+            runCatching { Manifest.parse(pieceRead(reader, e)) }.getOrNull()?.let { out[t] = it }
+        }
+        return out
+    }
+
+    /**
+     * Puts the file [from] into the working folder as the asset [name]. For a locked note it is
+     * scrambled on the way in, a plain copy goes to the scratch folder to draw from, and a file
+     * the app had set down in its cache for the import is listed, so it goes when the scratch
+     * folder does.
+     */
+    private fun addWorkAsset(from: File, work: File, name: String) {
+        if (!locked) {
+            PdfAssets.linkOrCopy(from, work)
+            return
+        }
+        val key = key()
+        val sealedAs = workAssetName(name)
+        work.parentFile?.mkdirs()
+        val tmp = File(work.path + ".tmp")
+        from.inputStream().use { input ->
+            FileOutputStream(tmp).use { out ->
+                val buffered = BufferedOutputStream(out, 256 * 1024)
+                NoteLock.sealTo(key, sealedAs, input, buffered)
+                buffered.flush()
+                out.fd.sync()
+            }
+        }
+        if (!tmp.renameTo(work)) {
+            tmp.delete()
+            throw IOException("Could not place ${work.name}")
+        }
+        val dir = scratchDir ?: return
+        try {
+            val plain = File(dir, name)
+            if (!plain.exists()) PdfAssets.linkOrCopy(from, plain)
+            val cache = app.cacheDir.path + File.separator
+            if (LOCKED_IMPORT_DIRS.any { from.path.startsWith(cache + it + File.separator) }) {
+                File(dir, NoteIO.LOCKED_IMPORTS).appendText(from.path + "\n")
+            }
+        } catch (e: Exception) {
+            Log.w("SliverNotes", "A locked note's new file could not be set out", e)
+        }
+    }
+
+    /**
+     * A file or folder in the app's cache that holds something made from this note for another
+     * app (Share, Copy). For a locked note it is listed, so it goes when the note's scratch
+     * folder does; for a note with no lock nothing is done.
+     */
+    fun wipeWithNote(made: File) {
+        val dir = scratchDir ?: return
+        try {
+            File(dir, NoteIO.LOCKED_IMPORTS).appendText(made.path + "\n")
+        } catch (e: Exception) {
+            Log.w("SliverNotes", "A shared file of a locked note could not be listed", e)
+        }
+    }
+
+    /**
+     * The plain copy of a locked note's asset [name] in its scratch folder, made on first use
+     * from the working folder's scrambled copy or else the note file's. Null when it cannot be
+     * found or does not open.
+     */
+    private fun lockedAsset(name: String): File? {
+        val dir = scratchDir ?: return null
+        val plain = File(dir, name)
+        if (plain.exists()) return plain
+        val tmp = File(plain.path + ".part")
+        return try {
+            val key = key()
+            val work = File(workDir, name)
+            val reader = zip
+            val sealedAs = outerName(name) ?: return null
+            val entry = if (work.exists()) null else (reader?.entry(sealedAs) ?: return null)
+            plain.parentFile?.mkdirs()
+            FileOutputStream(tmp).use { out ->
+                val buffered = BufferedOutputStream(out, 256 * 1024)
+                val opener = NoteLock.Opener(key, sealedAs, buffered)
+                if (entry == null) {
+                    work.inputStream().use { it.copyTo(opener, 256 * 1024) }
+                } else {
+                    reader!!.copyTo(entry, opener)
+                }
+                opener.close()
+                buffered.flush()
+            }
+            if (tmp.renameTo(plain)) plain else null
+        } catch (e: Exception) {
+            Log.w("SliverNotes", "A locked note's file could not be made ready", e)
+            null
+        } finally {
+            tmp.delete()
+        }
+    }
+
+    /**
+     * [writeEntries] for a locked note, kept as its own copy so that nothing changes for a note
+     * with no lock. The same pieces in the same order, with these differences: every piece goes
+     * under locked/, scrambled and stored; the lock piece comes right after the mimetype; a piece
+     * kept under another name is opened and scrambled again, since a scrambled piece only opens
+     * under its own name; a plain page, asset, thumbnail or backup found in the file is left out;
+     * and a small readable manifest that says nothing of the pages is written beside the real one.
+     *
+     * With random names (item 750) a piece that is written new always gets a new random name,
+     * and a piece kept from the file keeps the name it has, whatever it now stands for: the old
+     * version of a changed page becomes a backup's page with nothing written for it. The list of
+     * contents gets a new map that names exactly the pieces of this save.
+     */
+    private fun writeLockedEntries(zw: ZipWriter, m: Manifest, inPlace: Boolean): Boolean {
+        val key = key()
+        val header = lockHeader ?: throw NoteLockException("The note is locked")
+        var fellBack = false
+        val reader = zip
+        // Null for a note locked before random names: its pieces stay under locked/ plus their names.
+        val nextNames: JSONObject? = if (m.lockNames() != null) JSONObject() else null
+        // With random names: the stored names already written by this save.
+        val taken = HashSet<String>()
+        fun put(name: String, plain: ByteArray) {
+            val target = if (nextNames == null) {
+                lockedName(name)
+            } else {
+                val id = NoteFormat.newLockedId()
+                nextNames.put(name, id)
+                NoteLock.LOCKED_FOLDER + id
+            }
+            taken += target
+            zw.addStored(target, NoteLock.seal(key, target, plain))
+        }
+        fun old(name: String): ZipEntryInfo? = reader?.let { r -> outerName(name)?.let { r.entry(it) } }
+        fun asIs(r: ZipReader, e: ZipEntryInfo) {
+            if (inPlace) zw.keep(e) else r.copyRaw(e, zw)
+        }
+        fun copy(r: ZipReader, e: ZipEntryInfo, name: String) {
+            if (nextNames != null) {
+                if (e.name.startsWith(NoteLock.LOCKED_FOLDER) && taken.add(e.name)) {
+                    asIs(r, e)
+                    nextNames.put(name, e.name.removePrefix(NoteLock.LOCKED_FOLDER))
+                } else {
+                    // Already written for another piece: this one gets its own copy and name.
+                    put(name, NoteLock.open(key, e.name, r.read(e)))
+                }
+                return
+            }
+            val target = lockedName(name)
+            if (target == e.name) asIs(r, e) else zw.addStored(target, NoteLock.seal(key, target, NoteLock.open(key, e.name, r.read(e))))
+        }
+        val oldMime = if (inPlace) reader?.entry(NoteFormat.MIMETYPE_ENTRY) else null
+        if (oldMime != null) {
+            zw.keep(oldMime)
+        } else {
+            zw.addStored(NoteFormat.MIMETYPE_ENTRY, NoteFormat.MIMETYPE.toByteArray(Charsets.US_ASCII))
+        }
+        val lockBytes = header.toJson().toByteArray(Charsets.UTF_8)
+        val oldLock = if (inPlace) reader?.entry(NoteLock.LOCK_ENTRY) else null
+        if (oldLock != null && runCatching { reader?.read(oldLock)?.contentEquals(lockBytes) }.getOrNull() == true) {
+            zw.keep(oldLock)
+        } else {
+            zw.addStored(NoteLock.LOCK_ENTRY, lockBytes)
+        }
+        val done = hashSetOf(
+            NoteFormat.MIMETYPE_ENTRY, NoteLock.LOCK_ENTRY, NoteFormat.MANIFEST_ENTRY, lockedName(NoteFormat.MANIFEST_ENTRY),
+            NoteFormat.LOCKED_LIST_ENTRY,
+        )
+        for ((index, page) in m.pages().withIndex()) {
+            val id = page.optString("id")
+            val pageName = NoteFormat.pageEntry(id)
+            val thumbName = NoteFormat.thumbEntry(id)
+            val changed = readWorkingPage(id)
+            if (changed == null && File(workDir, pageName).exists()) fellBack = true
+            val look = m.look(page)
+            if (changed != null) {
+                put(pageName, changed)
+                val hash = NoteFormat.sha256(changed)
+                page.put("hash", hash)
+                val hasInk = runCatching {
+                    Page.parseFrom(changed).itemsList.any { it.kindCase == com.atlvscw.slivernotes.proto.Item.KindCase.STROKE }
+                }.getOrDefault(false)
+                if (hasInk || (look.pdf != null && index > 0)) {
+                    page.remove("thumbHash")
+                } else {
+                    put(thumbName, thumbnailFor(look))
+                    page.put("thumbHash", hash)
+                }
+            } else if (reader != null && (old(pageName) != null || page.optString("hash") != PdfAssets.EMPTY_PAGE_HASH)) {
+                old(pageName)?.let { copy(reader, it, pageName) }
+                old(thumbName)?.let { copy(reader, it, thumbName) }
+            } else if (page.optString("hash") == PdfAssets.EMPTY_PAGE_HASH) {
+                put(pageName, PdfAssets.EMPTY_PAGE)
+                if (index == 0) {
+                    put(thumbName, thumbnailFor(look))
+                    page.put("thumbHash", PdfAssets.EMPTY_PAGE_HASH)
+                } else {
+                    page.remove("thumbHash")
+                }
+            }
+            done += lockedName(pageName)
+            done += lockedName(thumbName)
+        }
+        // Backups: the newest 30 are kept, each page a backup needs stored once, as for any note.
+        val fileBackups = reader?.let { r -> runCatching { lockedBackupManifests(r) }.getOrNull() } ?: emptyMap()
+        val workBackups = LinkedHashMap<String, Manifest>()
+        for (t in workingBackupTimes()) {
+            runCatching { Manifest.parse(readWork(Backups.manifestEntry(t))) }.getOrNull()?.let { workBackups[t] = it }
+        }
+        val keep = (fileBackups.keys + workBackups.keys).sorted().takeLast(Backups.MAX)
+        val emitted = HashSet<String>()
+        for (page in m.pages()) emitted += Backups.key(page.optString("id"), page.optString("hash"))
+        val fromFileBackups = HashMap<String, ZipEntryInfo>()
+        for ((t, bm) in fileBackups) {
+            for (page in bm.pages()) {
+                val id = page.optString("id")
+                old(Backups.pageEntry(t, id))?.let { fromFileBackups.putIfAbsent(Backups.key(id, page.optString("hash")), it) }
+            }
+        }
+        val fromWork = HashMap<String, String>()
+        for ((t, bm) in workBackups) {
+            for (page in bm.pages()) {
+                val id = page.optString("id")
+                val name = Backups.pageEntry(t, id)
+                if (File(workDir, name).exists()) fromWork.putIfAbsent(Backups.key(id, page.optString("hash")), name)
+            }
+        }
+        val fromOldPages = HashMap<String, ZipEntryInfo>()
+        for (page in manifest.pages()) {
+            val id = page.optString("id")
+            old(NoteFormat.pageEntry(id))?.let { fromOldPages[Backups.key(id, page.optString("hash"))] = it }
+        }
+        val assets = LinkedHashMap(m.assets())
+        for (t in keep) {
+            val bm = workBackups[t] ?: fileBackups[t] ?: continue
+            for ((assetKey, mime) in bm.assets()) assets.putIfAbsent(assetKey, mime)
+            for (page in bm.pages()) {
+                val id = page.optString("id")
+                val k = Backups.key(id, page.optString("hash"))
+                if (!emitted.add(k)) continue
+                val name = Backups.pageEntry(t, id)
+                val work = fromWork[k]
+                when {
+                    work != null -> put(name, readWork(work))
+                    reader != null && fromFileBackups[k] != null -> copy(reader, fromFileBackups.getValue(k), name)
+                    reader != null && fromOldPages[k] != null -> copy(reader, fromOldPages.getValue(k), name)
+                    else -> Log.w("SliverNotes", "A backup page could not be found: $k")
+                }
+                done += lockedName(name)
+            }
+            val manifestName = Backups.manifestEntry(t)
+            val workManifest = workBackups[t]
+            if (workManifest != null) {
+                put(manifestName, workManifest.toBytes())
+            } else if (reader != null) {
+                old(manifestName)?.let { copy(reader, it, manifestName) }
+            }
+            done += lockedName(manifestName)
+        }
+        for ((assetKey, mime) in assets) {
+            val name = "assets/$assetKey.${NoteFormat.assetExtension(mime)}"
+            val added = File(workDir, name)
+            val sealedAs = if (added.exists()) outerName(name) else null
+            if (sealedAs != null && (nextNames == null || taken.add(sealedAs))) {
+                // Already scrambled under this name in the working folder: stored as it is.
+                zw.addStoredFile(sealedAs, added)
+                nextNames?.put(name, sealedAs.removePrefix(NoteLock.LOCKED_FOLDER))
+            } else if (reader != null) {
+                old(name)?.let { copy(reader, it, name) }
+            }
+            done += lockedName(name)
+        }
+        // Anything else is kept as it is, but for pieces no longer listed and plain pieces.
+        reader?.let { r ->
+            // With random names: which piece each stored name stands for in the file as it is.
+            val inners = HashMap<String, String>()
+            if (nextNames != null) {
+                manifest.lockNames()?.let { names ->
+                    for (inner in names.keys()) inners[NoteLock.LOCKED_FOLDER + names.optString(inner)] = inner
+                }
+            }
+            for (e in r.entries) {
+                val n = e.name
+                if (n in done) continue
+                val scrambled = n.startsWith(NoteLock.LOCKED_FOLDER)
+                if (nextNames != null && scrambled && n in taken) continue
+                val inner = when {
+                    !scrambled -> n
+                    // A scrambled piece the list of contents does not name stands for nothing.
+                    nextNames != null -> inners[n] ?: continue
+                    else -> n.removePrefix(NoteLock.LOCKED_FOLDER)
+                }
+                if (inner.startsWith("pages/") || inner.startsWith("assets/") || inner.startsWith("backups/")) continue
+                if (inner.startsWith("cache/thumbs/")) continue
+                if (!scrambled && n.startsWith("cache/")) continue
+                asIs(r, e)
+                if (nextNames != null && scrambled) {
+                    taken += n
+                    nextNames.put(inner, n.removePrefix(NoteLock.LOCKED_FOLDER))
+                }
+                done += n
+            }
+        }
+        m.stampSaved(writer)
+        if (nextNames != null) {
+            m.setLockNames(nextNames)
+            val listName = NoteFormat.LOCKED_LIST_ENTRY
+            zw.addStored(listName, NoteLock.seal(key, listName, m.toBytes()))
+        } else {
+            put(NoteFormat.MANIFEST_ENTRY, m.toBytes())
+        }
+        zw.addDeflated(
+            NoteFormat.MANIFEST_ENTRY,
+            m.lockedCover(NoteFormat.newPageId(), PdfAssets.EMPTY_PAGE_HASH).toBytes(),
+        )
+        zw.finish()
+        return fellBack
+    }
+
     // ---- Opening ----
 
     private fun loadFromFile() {
@@ -268,12 +856,30 @@ class NoteSession private constructor(
             Manifest.rebuild(writer, reader)
         }
         if (!mimeOk) markCopyOnly("This note could not be fully read")
+        // A locked note: the manifest just read is its small readable one. The real one is opened
+        // with the password.
+        reader.entry(NoteLock.LOCK_ENTRY)?.let { lockEntry ->
+            try {
+                unlockWith(NoteLock.Header.parse(String(reader.read(lockEntry), Charsets.UTF_8)))
+                val star = manifest.starred
+                manifest = Manifest.parse(pieceRead(reader, pieceEntry(reader, NoteFormat.MANIFEST_ENTRY) ?: throw IOException("No manifest")))
+                // The star may have been changed from home, which only writes the readable one.
+                if (manifest.starred != star) manifest.starred = star
+                manifestSha = manifestMark(reader, true)
+            } catch (e: Exception) {
+                source = null
+                zip = null
+                src.close()
+                lockedClose()
+                throw e
+            }
+        }
         if (manifest.minReaderVersion > NoteFormat.SUPPORTED_VERSION) {
             readOnly = true
             openMessages += "This note needs a newer version of Sliver Notes to edit."
         }
-        journal = Journal(uri, tree, docId, parentDocId, stamp, manifestSha, replacing = false)
-        fileBackupTimes = runCatching { Backups.times(reader) }.getOrDefault(emptyList())
+        journal = Journal(uri, tree, docId, parentDocId, stamp, manifestSha, replacing = false, locked = locked)
+        fileBackupTimes = runCatching { backupTimes(reader) }.getOrDefault(emptyList())
         publishPages()
         startPageId = manifest.viewPageId
         startOffsetY = manifest.viewOffsetY
@@ -304,15 +910,31 @@ class NoteSession private constructor(
             source = src
             zip = reader
         }
-        val working = runCatching { Manifest.parse(File(workDir, NoteFormat.MANIFEST_ENTRY).readBytes()) }.getOrNull()
+        if (j.locked) {
+            // The working folder of a locked note is scrambled: it opens with the password, by the
+            // lock piece kept beside it, or else the note file's own.
+            try {
+                val header = runCatching { NoteLock.Header.parse(File(workDir, NoteLock.LOCK_ENTRY).readText()) }.getOrNull()
+                    ?: reader?.let { r -> r.entry(NoteLock.LOCK_ENTRY)?.let { NoteLock.Header.parse(String(r.read(it), Charsets.UTF_8)) } }
+                    ?: throw IOException("The note's lock could not be read")
+                unlockWith(header)
+            } catch (e: Exception) {
+                source?.close()
+                source = null
+                zip = null
+                lockedClose()
+                throw e
+            }
+        }
+        val working = runCatching { Manifest.parse(readWork(NoteFormat.MANIFEST_ENTRY)) }.getOrNull()
         val fromFile = reader?.let { r ->
-            runCatching { Manifest.parse(r.read(r.entry(NoteFormat.MANIFEST_ENTRY)!!)) }.getOrNull()
+            runCatching { Manifest.parse(pieceRead(r, pieceEntry(r, NoteFormat.MANIFEST_ENTRY)!!)) }.getOrNull()
         }
         manifest = working ?: fromFile ?: run {
             markCopyOnly("This note could not be fully read")
-            if (reader != null) Manifest.rebuild(writer, reader) else throw IOException("Nothing to recover")
+            if (reader != null && !locked) Manifest.rebuild(writer, reader) else throw IOException("Nothing to recover")
         }
-        fileBackupTimes = reader?.let { r -> runCatching { Backups.times(r) }.getOrNull() } ?: emptyList()
+        fileBackupTimes = reader?.let { r -> runCatching { backupTimes(r) }.getOrNull() } ?: emptyList()
         changedSinceBackup = true
         publishPages()
     }
@@ -344,8 +966,8 @@ class NoteSession private constructor(
         if (readWorkingPage(pageId) != null) return@withContext false
         val reader = zip ?: return@withContext pageId !in emptyPageIds
         try {
-            val entry = reader.entry(NoteFormat.pageEntry(pageId)) ?: return@withContext pageId !in emptyPageIds
-            val bytes = reader.read(entry)
+            val entry = pieceEntry(reader, NoteFormat.pageEntry(pageId)) ?: return@withContext pageId !in emptyPageIds
+            val bytes = pieceRead(reader, entry)
             val expected = manifest.pages().firstOrNull { it.optString("id") == pageId }?.optString("hash").orEmpty()
             if (expected.isNotEmpty() && expected != NoteFormat.sha256(bytes)) return@withContext true
             Page.parseFrom(bytes)
@@ -366,8 +988,8 @@ class NoteSession private constructor(
         val empty = if (pageId in emptyPageIds) Page.parseFrom(PdfAssets.EMPTY_PAGE) else null
         val reader = zip ?: return@withContext empty
         try {
-            val entry = reader.entry(NoteFormat.pageEntry(pageId)) ?: return@withContext empty
-            Page.parseFrom(reader.read(entry))
+            val entry = pieceEntry(reader, NoteFormat.pageEntry(pageId)) ?: return@withContext empty
+            Page.parseFrom(pieceRead(reader, entry))
         } catch (_: Exception) {
             null
         }
@@ -382,7 +1004,7 @@ class NoteSession private constructor(
         nameFont = id
         NoteIO.post {
             manifest.nameFont = id
-            writeAtomic(File(workDir, NoteFormat.MANIFEST_ENTRY), manifest.toBytes())
+            writeWork(NoteFormat.MANIFEST_ENTRY, manifest.toBytes())
             dirty = true
         }
     }
@@ -397,7 +1019,7 @@ class NoteSession private constructor(
         NoteIO.post {
             if (manifest.nameColor == color) return@post
             manifest.nameColor = color
-            writeAtomic(File(workDir, NoteFormat.MANIFEST_ENTRY), manifest.toBytes())
+            writeWork(NoteFormat.MANIFEST_ENTRY, manifest.toBytes())
             dirty = true
         }
     }
@@ -413,7 +1035,7 @@ class NoteSession private constructor(
         if (readOnly) return
         NoteIO.post {
             manifest.horizontal = on
-            writeAtomic(File(workDir, NoteFormat.MANIFEST_ENTRY), manifest.toBytes())
+            writeWork(NoteFormat.MANIFEST_ENTRY, manifest.toBytes())
             dirty = true
         }
     }
@@ -431,7 +1053,7 @@ class NoteSession private constructor(
         starred = on
         NoteIO.post {
             manifest.starred = on
-            writeAtomic(File(workDir, NoteFormat.MANIFEST_ENTRY), manifest.toBytes())
+            writeWork(NoteFormat.MANIFEST_ENTRY, manifest.toBytes())
             dirty = true
         }
     }
@@ -449,7 +1071,7 @@ class NoteSession private constructor(
         pageSetup = setup
         NoteIO.post {
             manifest.pageSetup = setup
-            writeAtomic(File(workDir, NoteFormat.MANIFEST_ENTRY), manifest.toBytes())
+            writeWork(NoteFormat.MANIFEST_ENTRY, manifest.toBytes())
             dirty = true
             changedSinceBackup = true
         }
@@ -479,7 +1101,7 @@ class NoteSession private constructor(
         typing = pick
         NoteIO.post {
             manifest.typing = pick
-            writeAtomic(File(workDir, NoteFormat.MANIFEST_ENTRY), manifest.toBytes())
+            writeWork(NoteFormat.MANIFEST_ENTRY, manifest.toBytes())
             dirty = true
             changedSinceBackup = true
         }
@@ -500,7 +1122,7 @@ class NoteSession private constructor(
         if (readOnly) return
         NoteIO.post {
             if (across) manifest.setViewZoomAcross(zoom.toDouble()) else manifest.setViewZoom(zoom.toDouble())
-            writeAtomic(File(workDir, NoteFormat.MANIFEST_ENTRY), manifest.toBytes())
+            writeWork(NoteFormat.MANIFEST_ENTRY, manifest.toBytes())
             dirty = true
             changedSinceBackup = true
         }
@@ -511,7 +1133,7 @@ class NoteSession private constructor(
         if (readOnly) return
         NoteIO.post {
             manifest.setView(pageId, offsetY)
-            writeAtomic(File(workDir, NoteFormat.MANIFEST_ENTRY), manifest.toBytes())
+            writeWork(NoteFormat.MANIFEST_ENTRY, manifest.toBytes())
             dirty = true
             changedSinceBackup = true
         }
@@ -534,7 +1156,7 @@ class NoteSession private constructor(
                 LinkedHashMap(pendingPages).also { pendingPages.clear() }
             }
             for ((id, p) in batch) {
-                writeAtomic(File(workDir, NoteFormat.pageEntry(id)), p.toByteArray())
+                writeWork(NoteFormat.pageEntry(id), p.toByteArray())
             }
             dirty = true
             changedSinceBackup = true
@@ -550,6 +1172,7 @@ class NoteSession private constructor(
      * thread.
      */
     private fun pdfFileNow(sha: String): File? {
+        if (locked) return lockedAsset("assets/$sha.pdf")
         // This note uses it: its copy is never removed while the note is open ([NoteIO.trimPdfCache]).
         usedPdfs.add(sha)
         val cache = PdfAssets.cacheFile(app, sha)
@@ -629,9 +1252,9 @@ class NoteSession private constructor(
         if (readOnly || pdfs.isEmpty()) return@withContext null
         val entries = ArrayList<org.json.JSONObject>()
         for (pdf in pdfs) {
-            val inFile = zip?.entry("assets/${pdf.sha}.pdf") != null
+            val inFile = zip?.let { pieceEntry(it, "assets/${pdf.sha}.pdf") } != null
             val work = File(workDir, "assets/${pdf.sha}.pdf")
-            if (!inFile && !(work.exists() && work.length() == pdf.bytes)) PdfAssets.linkOrCopy(pdf.file, work)
+            if (!inFile && !(work.exists() && work.length() == pdf.bytes)) addWorkAsset(pdf.file, work, "assets/${pdf.sha}.pdf")
             manifest.addPdfAsset(pdf.sha, pdf.bytes, pdf.sizes.size)
             for ((i, size) in pdf.sizes.withIndex()) {
                 entries += Manifest.newPdfPageEntry(
@@ -640,7 +1263,7 @@ class NoteSession private constructor(
             }
         }
         manifest.insertPages(afterPageId, entries)
-        writeAtomic(File(workDir, NoteFormat.MANIFEST_ENTRY), manifest.toBytes())
+        writeWork(NoteFormat.MANIFEST_ENTRY, manifest.toBytes())
         dirty = true
         changedSinceBackup = true
         publishPages()
@@ -658,14 +1281,14 @@ class NoteSession private constructor(
         if (readOnly) return@withContext false
         try {
             val name = "assets/${p.sha}.${NoteFormat.assetExtension(p.mime)}"
-            val inFile = zip?.entry(name) != null
+            val inFile = zip?.let { pieceEntry(it, name) } != null
             val work = File(workDir, name)
             if (!inFile && !(work.exists() && work.length() == p.bytes)) {
                 work.parentFile?.mkdirs()
-                PdfAssets.linkOrCopy(p.file, work)
+                addWorkAsset(p.file, work, name)
             }
             manifest.addImageAsset(p.sha, p.mime, p.bytes, p.width, p.height)
-            writeAtomic(File(workDir, NoteFormat.MANIFEST_ENTRY), manifest.toBytes())
+            writeWork(NoteFormat.MANIFEST_ENTRY, manifest.toBytes())
             dirty = true
             changedSinceBackup = true
             true
@@ -684,14 +1307,14 @@ class NoteSession private constructor(
         if (readOnly) return@withContext false
         try {
             val name = "assets/$sha.${NoteFormat.assetExtension(mime)}"
-            val inFile = zip?.entry(name) != null
+            val inFile = zip?.let { pieceEntry(it, name) } != null
             val work = File(workDir, name)
             if (!inFile && !(work.exists() && work.length() == file.length())) {
                 work.parentFile?.mkdirs()
-                PdfAssets.linkOrCopy(file, work)
+                addWorkAsset(file, work, name)
             }
             manifest.addAudioAsset(sha, mime, file.length(), durationMs)
-            writeAtomic(File(workDir, NoteFormat.MANIFEST_ENTRY), manifest.toBytes())
+            writeWork(NoteFormat.MANIFEST_ENTRY, manifest.toBytes())
             dirty = true
             changedSinceBackup = true
             true
@@ -715,7 +1338,7 @@ class NoteSession private constructor(
             val info = manifest.json.optJSONObject("assets")?.optJSONObject(sha) ?: return@withContext null
             val mime = info.optString("mime")
             val source = imageFile(sha) ?: return@withContext null
-            val dir = File(app.cacheDir, "clipboard")
+            val dir = if (locked) File(NoteIO.lockedClip(app), "picture") else File(app.cacheDir, "clipboard")
             val target = File(dir, "$sha.${NoteFormat.assetExtension(mime)}")
             dir.listFiles()?.forEach { if (it.name != target.name) it.delete() }
             if (!(target.exists() && target.length() == source.length())) PdfAssets.linkOrCopy(source, target)
@@ -734,6 +1357,7 @@ class NoteSession private constructor(
         try {
             val mime = manifest.json.optJSONObject("assets")?.optJSONObject(sha)?.optString("mime") ?: return@withContext null
             val name = "assets/$sha.${NoteFormat.assetExtension(mime)}"
+            if (locked) return@withContext lockedAsset(name)
             val work = File(workDir, name)
             if (work.exists()) return@withContext work
             val cache = File(app.cacheDir, "pictures/$sha.${NoteFormat.assetExtension(mime)}")
@@ -775,10 +1399,10 @@ class NoteSession private constructor(
             val work = File(workDir, "assets/$sha.${NoteFormat.assetExtension(mime)}")
             if (!(work.exists() && work.length() == file.length())) {
                 work.parentFile?.mkdirs()
-                file.copyTo(work, overwrite = true)
+                if (locked) addWorkAsset(file, work, "assets/$sha.${NoteFormat.assetExtension(mime)}") else file.copyTo(work, overwrite = true)
             }
             manifest.addFontAsset(sha, mime, file.length())
-            writeAtomic(File(workDir, NoteFormat.MANIFEST_ENTRY), manifest.toBytes())
+            writeWork(NoteFormat.MANIFEST_ENTRY, manifest.toBytes())
             dirty = true
             changedSinceBackup = true
             true
@@ -816,7 +1440,7 @@ class NoteSession private constructor(
         if (readOnly) return@withContext null
         val entry = manifest.newBlankPageEntry(NoteFormat.newPageId(), PdfAssets.EMPTY_PAGE_HASH)
         manifest.insertPages(null, listOf(entry))
-        writeAtomic(File(workDir, NoteFormat.MANIFEST_ENTRY), manifest.toBytes())
+        writeWork(NoteFormat.MANIFEST_ENTRY, manifest.toBytes())
         dirty = true
         changedSinceBackup = true
         publishPages()
@@ -832,7 +1456,7 @@ class NoteSession private constructor(
         if (readOnly || count <= 0) return@withContext emptyList()
         val entries = (0 until count).map { manifest.newBlankPageEntry(NoteFormat.newPageId(), PdfAssets.EMPTY_PAGE_HASH) }
         manifest.insertPages(afterId, entries)
-        writeAtomic(File(workDir, NoteFormat.MANIFEST_ENTRY), manifest.toBytes())
+        writeWork(NoteFormat.MANIFEST_ENTRY, manifest.toBytes())
         dirty = true
         changedSinceBackup = true
         publishPages()
@@ -846,7 +1470,7 @@ class NoteSession private constructor(
     suspend fun movePage(pageId: String, toIndex: Int): Boolean = withContext(NoteIO.dispatcher) {
         if (readOnly) return@withContext false
         if (!manifest.movePage(pageId, toIndex)) return@withContext false
-        writeAtomic(File(workDir, NoteFormat.MANIFEST_ENTRY), manifest.toBytes())
+        writeWork(NoteFormat.MANIFEST_ENTRY, manifest.toBytes())
         dirty = true
         changedSinceBackup = true
         publishPages()
@@ -875,7 +1499,7 @@ class NoteSession private constructor(
             manifest.insertPages(null, listOf(blank))
             filler = blank.optString("id")
         }
-        writeAtomic(File(workDir, NoteFormat.MANIFEST_ENTRY), manifest.toBytes())
+        writeWork(NoteFormat.MANIFEST_ENTRY, manifest.toBytes())
         dirty = true
         changedSinceBackup = true
         publishPages()
@@ -925,7 +1549,7 @@ class NoteSession private constructor(
                 changed = true
             }
             if (!changed) return@withContext -1
-            writeAtomic(File(workDir, NoteFormat.MANIFEST_ENTRY), manifest.toBytes())
+            writeWork(NoteFormat.MANIFEST_ENTRY, manifest.toBytes())
             dirty = true
             changedSinceBackup = true
             publishPages()
@@ -937,7 +1561,7 @@ class NoteSession private constructor(
         if (readOnly) return@withContext false
         val entry = manifest.pages().firstOrNull { it.optString("id") == pageId } ?: return@withContext false
         entry.put("bookmarked", on)
-        writeAtomic(File(workDir, NoteFormat.MANIFEST_ENTRY), manifest.toBytes())
+        writeWork(NoteFormat.MANIFEST_ENTRY, manifest.toBytes())
         dirty = true
         changedSinceBackup = true
         publishPages()
@@ -952,7 +1576,7 @@ class NoteSession private constructor(
         if (readOnly) return@withContext false
         val entry = manifest.pages().firstOrNull { it.optString("id") == pageId } ?: return@withContext false
         if (tint == 0) entry.remove("tint") else entry.put("tint", String.format("#%08X", tint))
-        writeAtomic(File(workDir, NoteFormat.MANIFEST_ENTRY), manifest.toBytes())
+        writeWork(NoteFormat.MANIFEST_ENTRY, manifest.toBytes())
         dirty = true
         changedSinceBackup = true
         publishPages()
@@ -989,7 +1613,7 @@ class NoteSession private constructor(
                 if (it.kindCase == com.atlvscw.slivernotes.proto.Item.KindCase.AUDIO && it.audio.asset.isNotEmpty()) need += it.audio.asset
             }
         }
-        val dir = File(app.cacheDir, "pageclip")
+        val dir = if (locked) File(NoteIO.lockedClip(app), "pages") else File(app.cacheDir, "pageclip")
         val assets = ArrayList<CopiedAsset>()
         val keep = HashSet<String>()
         for (sha in need) {
@@ -1033,7 +1657,7 @@ class NoteSession private constructor(
             for (sha in need) {
                 val a = carried.getValue(sha)
                 val work = File(workDir, "assets/${a.file.name}")
-                if (!(work.exists() && work.length() == a.file.length())) PdfAssets.linkOrCopy(a.file, work)
+                if (!(work.exists() && work.length() == a.file.length())) addWorkAsset(a.file, work, "assets/${a.file.name}")
                 val obj = manifest.json.optJSONObject("assets") ?: org.json.JSONObject().also { manifest.json.put("assets", it) }
                 obj.put(sha, org.json.JSONObject(a.info))
             }
@@ -1049,11 +1673,11 @@ class NoteSession private constructor(
             entry.remove("thumbHash")
             val bytes = (c.page ?: Page.parseFrom(PdfAssets.EMPTY_PAGE)).toByteArray()
             entry.put("hash", NoteFormat.sha256(bytes))
-            writeAtomic(File(workDir, NoteFormat.pageEntry(id)), bytes)
+            writeWork(NoteFormat.pageEntry(id), bytes)
             entries += entry
         }
         manifest.insertPages(afterId, entries)
-        writeAtomic(File(workDir, NoteFormat.MANIFEST_ENTRY), manifest.toBytes())
+        writeWork(NoteFormat.MANIFEST_ENTRY, manifest.toBytes())
         dirty = true
         changedSinceBackup = true
         publishPages()
@@ -1064,14 +1688,14 @@ class NoteSession private constructor(
     suspend fun restorePage(d: DeletedPage): Boolean = withContext(NoteIO.dispatcher) {
         if (readOnly) return@withContext false
         if (manifest.pageIds().contains(d.pageId)) return@withContext false
-        if (d.page != null) writeAtomic(File(workDir, NoteFormat.pageEntry(d.pageId)), d.page.toByteArray())
+        if (d.page != null) writeWork(NoteFormat.pageEntry(d.pageId), d.page.toByteArray())
         manifest.insertPageAt(d.index, d.entry)
         // The blank page that stood in for the note's only page goes again, if nothing is on it.
         val filler = d.fillerId
         if (filler != null && manifest.pageIds().contains(filler) && (readPage(filler)?.itemsCount ?: 1) == 0) {
             manifest.removePage(filler)
         }
-        writeAtomic(File(workDir, NoteFormat.MANIFEST_ENTRY), manifest.toBytes())
+        writeWork(NoteFormat.MANIFEST_ENTRY, manifest.toBytes())
         dirty = true
         changedSinceBackup = true
         publishPages()
@@ -1101,8 +1725,9 @@ class NoteSession private constructor(
         try {
             val time = Backups.newTime()
             if (time in fileBackupTimes || time in workingBackupTimes()) return
-            val dir = File(workDir, "backups/$time")
             val m = manifest.copy()
+            // The map of random names belongs to the note's own list, not to a backup's.
+            if (locked) m.setLockNames(null)
             for (page in m.pages()) {
                 val id = page.optString("id")
                 val bytes = readWorkingPage(id) ?: continue
@@ -1112,11 +1737,11 @@ class NoteSession private constructor(
                 if (hash == inFile) continue
                 val k = Backups.key(id, hash)
                 if (k in workBackupKeys) continue
-                writeAtomic(File(dir, NoteFormat.pageEntry(id)), bytes)
+                writeWork(Backups.pageEntry(time, id), bytes)
                 workBackupKeys += k
             }
             // The manifest goes last: a backup folder without one is unfinished and is ignored.
-            writeAtomic(File(dir, NoteFormat.MANIFEST_ENTRY), m.toBytes())
+            writeWork(Backups.manifestEntry(time), m.toBytes())
             changedSinceBackup = false
         } catch (e: Exception) {
             Log.w("SliverNotes", "A backup could not be made", e)
@@ -1137,7 +1762,7 @@ class NoteSession private constructor(
                 val bytes = readWorkingPage(id) ?: continue
                 val cut = InkErase.withoutHidden(Page.parseFrom(bytes), ptPerDp)
                 val left = cut ?: continue
-                writeAtomic(File(workDir, NoteFormat.pageEntry(id)), left.toByteArray())
+                writeWork(NoteFormat.pageEntry(id), left.toByteArray())
                 // A stroke that holds only parts of itself is drawn wrong by a version that does
                 // not know of parts: the note says which version it needs from now on.
                 if (manifest.minReaderVersion < NoteFormat.PARTS_VERSION &&
@@ -1163,7 +1788,7 @@ class NoteSession private constructor(
         val f = File(workDir, NoteFormat.pageEntry(pageId))
         if (!f.exists()) return null
         return try {
-            f.readBytes().also { Page.parseFrom(it) }
+            readWork(NoteFormat.pageEntry(pageId)).also { Page.parseFrom(it) }
         } catch (_: Exception) {
             null
         }
@@ -1248,6 +1873,7 @@ class NoteSession private constructor(
      * is listed where it already is instead of being copied, so only what changed is written.
      */
     private fun writeEntries(zw: ZipWriter, m: Manifest, inPlace: Boolean): Boolean {
+        if (locked) return writeLockedEntries(zw, m, inPlace)
         var fellBack = false
         val reader = zip
         fun copy(r: ZipReader, e: ZipEntryInfo, name: String = e.name) {
@@ -1490,7 +2116,7 @@ class NoteSession private constructor(
             val sha = try {
                 FileSource.open(app, uri).use { s ->
                     val r = ZipReader(s)
-                    NoteFormat.sha256(r.read(r.entry(NoteFormat.MANIFEST_ENTRY)!!))
+                    manifestMark(r, journal.locked)
                 }
             } catch (_: Exception) {
                 ""
@@ -1533,7 +2159,7 @@ class NoteSession private constructor(
 
     private fun readManifestFrom(file: File): ByteArray = FileSource.open(file).use { s ->
         val r = ZipReader(s)
-        r.read(r.entry(NoteFormat.MANIFEST_ENTRY)!!)
+        pieceRead(r, pieceEntry(r, NoteFormat.MANIFEST_ENTRY)!!)
     }
 
     /** After a repack the note keeps going from the new file, with a fresh working folder. */
@@ -1549,12 +2175,13 @@ class NoteSession private constructor(
         File(workDir, "assets").deleteRecursively()
         File(workDir, "backups").deleteRecursively()
         workBackupKeys.clear()
-        fileBackupTimes = runCatching { Backups.times(zip!!) }.getOrDefault(emptyList())
+        fileBackupTimes = runCatching { backupTimes(zip!!) }.getOrDefault(emptyList())
         File(workDir, NoteFormat.MANIFEST_ENTRY).delete()
         packed.delete()
         dirty = false
         val stamp = NoteDocs.stamp(app, uri) ?: DocStamp(-1, 0)
-        journal = Journal(uri, tree, docId, parentDocId, stamp, NoteFormat.sha256(written.toBytes()), replacing = false)
+        val mark = if (locked) manifestMark(zip!!, true) else NoteFormat.sha256(written.toBytes())
+        journal = Journal(uri, tree, docId, parentDocId, stamp, mark, replacing = false, locked = locked)
         journal.write(workDir)
         publishPages()
     }
@@ -1569,6 +2196,7 @@ class NoteSession private constructor(
         source?.close()
         source = null
         zip = null
+        lockedClose()
         if (viewOnly) return
         if (!dirty && !journal.replacing) workDir.deleteRecursively()
     }
@@ -1611,14 +2239,17 @@ class NoteSession private constructor(
             }
             workDir = newDir
         }
-        journal = Journal(uri, tree, docId, parentDocId, NoteDocs.stamp(app, uri) ?: journal.stamp, journal.manifestSha, journal.replacing)
+        journal = Journal(uri, tree, docId, parentDocId, NoteDocs.stamp(app, uri) ?: journal.stamp, journal.manifestSha, journal.replacing, locked = locked)
         if (workDir.exists()) journal.write(workDir)
         NoteIO.sessions[workDir.path] = this@NoteSession
         title
     }
 
     companion object {
-        private const val REPACK_FILE = "repack.sliver"
+        internal const val REPACK_FILE = "repack.sliver"
+
+        /** The cache folders an import sets a file down in before a note takes it in. */
+        private val LOCKED_IMPORT_DIRS = listOf("pdf", "pictures", "recording")
 
         /** Notes smaller than this are always written whole; that is quick for them. */
         private const val IN_PLACE_MIN_BYTES = 4L * 1024 * 1024
@@ -1639,6 +2270,7 @@ class NoteSession private constructor(
             docId: String,
             parentDocId: String,
             viewOnly: Boolean = false,
+            password: String? = null,
         ): NoteSession {
             val app = context.applicationContext
             val uri = NoteDocs.uri(tree, docId)
@@ -1648,17 +2280,22 @@ class NoteSession private constructor(
                 return withContext(NoteIO.dispatcher) {
                     val session = NoteSession(app, tree, docId, parentDocId, workDir)
                     session.viewOnly = true
+                    session.givenPassword = password
                     session.loadFromFile()
                     session.readOnly = true
                     session
                 }
             }
-            NoteIO.sessions[workDir.path]?.let { return it }
+            NoteIO.sessions[workDir.path]?.let { if (!it.locked) return it }
             return withContext(NoteIO.dispatcher) {
-                NoteIO.sessions[workDir.path]?.let { return@withContext it }
+                NoteIO.sessions[workDir.path]?.let {
+                    it.checkPassword(password)
+                    return@withContext it
+                }
                 val notes = mutableListOf<String>()
                 if (workDir.exists()) Recovery.recover(app, workDir)?.let(notes::add)
                 val session = NoteSession(app, tree, docId, parentDocId, workDir)
+                session.givenPassword = password
                 val leftover = if (workDir.exists()) Journal.read(workDir) else null
                 if (leftover != null) {
                     // Recovery could not finish; keep working from the folder so nothing is lost.
@@ -1670,11 +2307,46 @@ class NoteSession private constructor(
                     if (!session.readOnly) {
                         workDir.mkdirs()
                         session.journal.write(workDir)
+                        session.lockHeader?.let { writeAtomic(File(workDir, NoteLock.LOCK_ENTRY), it.toJson().toByteArray(Charsets.UTF_8)) }
                     }
                 }
                 session.openMessages.addAll(0, notes)
                 NoteIO.sessions[workDir.path] = session
                 session
+            }
+        }
+
+        /** True when the note file at [uri] is a locked note. No password is needed to tell. */
+        fun isLocked(context: Context, uri: Uri): Boolean = try {
+            FileSource.open(context, uri).use { ZipReader(it).entry(NoteLock.LOCK_ENTRY) != null }
+        } catch (_: Exception) {
+            false
+        }
+
+        /**
+         * A locked note's leftover working folder is scrambled, and there is no password at the
+         * app's start, so its changes wait until the note is next opened. What needs no password
+         * is still done now, so the note file is whole: a save in place that was cut off is taken
+         * back, and a replace that was cut off is finished from the checked copy, which already
+         * holds every change.
+         */
+        internal fun settleLocked(context: Context, journal: Journal, workDir: File) {
+            val session = NoteSession(context, journal.tree, journal.docId, journal.parentDocId, workDir)
+            session.journal = journal
+            try {
+                if (journal.appendBase >= 0) session.takeBackAppend()
+                if (journal.replacing) {
+                    val file = File(workDir, REPACK_FILE)
+                    if (NoteDocs.isValidNote(file)) {
+                        session.replaceOriginal(file)
+                        workDir.deleteRecursively()
+                    } else {
+                        journal.replacing = false
+                        journal.write(workDir)
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w("SliverNotes", "A locked note could not be settled yet", e)
             }
         }
 
@@ -1719,6 +2391,10 @@ internal object Recovery {
             journal.appendBase >= 0
         if (!hasWork) {
             dir.deleteRecursively()
+            return null
+        }
+        if (journal.locked) {
+            NoteSession.settleLocked(context, journal, dir)
             return null
         }
         return when (val r = NoteSession.recoverFrom(context, journal, dir)) {

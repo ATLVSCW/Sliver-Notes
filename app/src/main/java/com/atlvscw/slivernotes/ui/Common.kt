@@ -742,7 +742,7 @@ fun NoteTile(
                 .clip(RoundedCornerShape(if (picked) TILE_CORNER - 3.dp else TILE_CORNER))
                 .border(1.dp, c.seam, RoundedCornerShape(if (picked) TILE_CORNER - 3.dp else TILE_CORNER)),
         ) {
-            NoteCover(note, 112.dp)
+            if (note.locked) LockedCover(c) else NoteCover(note, 112.dp)
             if (note.starred) StarBadge(c.dark)
             if (picked) PickedBadge()
         }
@@ -763,6 +763,37 @@ fun NoteTile(
         } else if (note.lastChanged > 0) {
             Text(text = shortDate(note.lastChanged), color = c.sub, fontSize = 11.sp)
         }
+    }
+}
+
+/** A filled padlock with a keyhole, for a locked note's tile. */
+private val LockedTileIcon: ImageVector =
+    ImageVector.Builder("locked_tile", 24.dp, 24.dp, 24f, 24f).apply {
+        // The bar: a line over the body.
+        addPath(
+            pathData = androidx.compose.ui.graphics.vector.addPathNodes("M8 11 V7.5 C8 5 9.8 3 12 3 C14.2 3 16 5 16 7.5 V11"),
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = 2.4f,
+        )
+        // The body, with the keyhole left open.
+        addPath(
+            pathData = androidx.compose.ui.graphics.vector.addPathNodes(
+                "M6.5 10 H17.5 C18.3 10 19 10.7 19 11.5 V19.5 C19 20.3 18.3 21 17.5 21 H6.5 C5.7 21 5 20.3 5 19.5 V11.5 C5 10.7 5.7 10 6.5 10 Z " +
+                    "M12 13.6 C11.1 13.6 10.4 14.3 10.4 15.2 C10.4 15.8 10.7 16.3 11.2 16.6 V18.2 H12.8 V16.6 C13.3 16.3 13.6 15.8 13.6 15.2 C13.6 14.3 12.9 13.6 12 13.6 Z",
+            ),
+            fill = SolidColor(Color.Black),
+            pathFillType = androidx.compose.ui.graphics.PathFillType.EvenOdd,
+        )
+    }.build()
+
+/**
+ * A locked note's tile (item 735): the screen's own gray with a filled lock in the app's purple
+ * in its middle (the designer). Nothing of the note shows.
+ */
+@Composable
+private fun LockedCover(c: HomeColors) {
+    Box(modifier = Modifier.fillMaxSize().background(c.screen), contentAlignment = Alignment.Center) {
+        Icon(LockedTileIcon, contentDescription = "Locked note", tint = SliverColors.SliverPurple, modifier = Modifier.size(40.dp))
     }
 }
 

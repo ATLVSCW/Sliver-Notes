@@ -109,6 +109,7 @@ object PictureExport {
                 val dir = File(context.cacheDir, "share")
                 dir.deleteRecursively()
                 dir.mkdirs()
+                session.wipeWithNote(dir)
                 val f = File(dir, fileName(session.title, c.mime))
                 f.writeBytes(c.bytes)
                 f to c.mime
@@ -144,6 +145,7 @@ object PictureExport {
                 val dir = File(context.cacheDir, "clip")
                 dir.deleteRecursively()
                 dir.mkdirs()
+                session.wipeWithNote(dir)
                 val f = File(dir, fileName(session.title, c.mime))
                 f.writeBytes(c.bytes)
                 f

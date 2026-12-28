@@ -65,6 +65,8 @@ data class NoteItem(
     val typed: List<com.atlvscw.slivernotes.proto.Item>? = null,
     /** The note's page setup, which places its typed text (the Margins box). */
     val typedSetup: com.atlvscw.slivernotes.note.PageSetup = com.atlvscw.slivernotes.note.PageSetup.DEFAULT,
+    /** A locked note (item 735): its tile shows only a lock, and nothing of the note is read for it. */
+    val locked: Boolean = false,
 )
 
 /**
@@ -303,6 +305,7 @@ object Library {
             pictures = peek?.pictures,
             typed = peek?.typed,
             typedSetup = peek?.typedSetup ?: com.atlvscw.slivernotes.note.PageSetup.DEFAULT,
+            locked = peek?.locked ?: false,
         )
     }
 
@@ -317,6 +320,7 @@ object Library {
         val typed: List<com.atlvscw.slivernotes.proto.Item>? = null,
         val typedSetup: com.atlvscw.slivernotes.note.PageSetup = com.atlvscw.slivernotes.note.PageSetup.DEFAULT,
         val nameColor: Int? = null,
+        val locked: Boolean = false,
     )
 
     /** Tile-sized copies of pictures, by the picture's SHA-256, so a folder is listed again fast. */
@@ -373,6 +377,10 @@ object Library {
         FileSource.open(context, uri).use { source ->
             val zip = ZipReader(source)
             val manifest = Manifest.parse(zip.read(zip.entry(NoteFormat.MANIFEST_ENTRY)!!))
+            // A locked note (item 735): only its star and its name's look, which need no password.
+            if (manifest.locked) {
+                return@use Peek(manifest.starred, null, null, null, manifest.nameFont, null, nameColor = manifest.nameColor, locked = true)
+            }
             val first = manifest.pages().firstOrNull()
             val thumb = first?.let { page ->
                 val id = page.optString("id")

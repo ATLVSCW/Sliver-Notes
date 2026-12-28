@@ -301,6 +301,8 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) {
             val app = applicationContext
             NoteIO.post {
+                // Nothing of a locked note stays readable past the app's start.
+                NoteIO.wipeLockedScratch(app)
                 val messages = NoteIO.recoverAll(app)
                 runOnUiThread {
                     messages.forEach { Toast.makeText(app, it, Toast.LENGTH_LONG).show() }

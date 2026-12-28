@@ -62,19 +62,21 @@ It has no internet access at all. Nothing leaves your tablet.
 42. **Save as, Share and Print:** PDF and pictures, and your typed text as a text file or, with Save as, a .docx or a Markdown file. Before a .docx is saved, a properties box asks for its title, author, dates, total editing time and revision number, and whether to keep the page color. Docx settings in the menu keep your author name, how the page color switch starts, and the font names your three built-in fonts are saved as. A .docx keeps your margins, page header, page color, fonts, sizes, colors, bold, italic, underline, alignment, bullets, numbers and checklists; handwriting, pictures and stickers do not go in. Export and bake quality, in the home screen menu, has two switches: High quality saves and prints PDFs, pictures and bakes at 600 dots per inch, and Original pictures puts each picture into PDFs and bakes at its full sharpness.
 43. **Import and Open file:** PDFs, even whole books, become pages you can write on, as one note or separate notes. A .docx file opens as a new note you can type in: its words keep their look, a table comes in row by row, its pictures sit where they were in the words, and the pages take the file's size, margins, page color and page header. Notes, PDFs, pictures and .docx files also open from your file manager's Open with list.
 44. **Add note to Home screen:** a note's first page as a widget on your Home screen; tap it to open the note.
+45. **Locked notes:** lock a note with a password from its menu. The whole note is scrambled inside its file, and it asks for the password every time it opens. Its tile and its Home screen widget show only a lock. Unlock it or change its password under Note lock options.
 
 ## Other things
 
-45. **Instant save:** every stroke is saved as you go.
-46. **Clean exports:** no names, dates, app name or hidden details in anything you save or share.
-47. **Quiet:** no sounds and no vibration. Only your recordings play.
-48. **Dark mode:** for the app around your pages.
-49. **App lock:** a PIN and your fingerprint keep your notes private; the recent apps preview stays blank. It can lock at once, or after 1 or 5 minutes.
-50. **Your folder:** everything you make is kept in the folder you chose the first time you opened the app: notes, folders, Trash, templates and stickers. The app's own things (fonts, stickers, templates, favorite pens and colors, and your settings from the menu, all but the folder choice and the app lock) sit together in one folder there, Sliver Data. That makes backing up easy: copy the one folder to your backup drive or computer, and everything comes with it. If that folder is deleted, all of it is gone, Trash too.
-51. **Pointer apps:** taps and pinches sent by an on-screen pointer app work as a finger does: they zoom the page and move pictures and sticky notes.
-52. **If something goes wrong:** should the app ever stop, it shows what happened the next time it opens, with a Copy button.
+46. **Instant save:** every stroke is saved as you go.
+47. **Clean exports:** no names, dates, app name or hidden details in anything you save or share.
+48. **Quiet:** no sounds and no vibration. Only your recordings play.
+49. **Dark mode:** for the app around your pages.
+50. **App lock:** a PIN and your fingerprint keep your notes private; the recent apps preview stays blank. It can lock at once, or after 1 or 5 minutes.
+51. **Your folder:** everything you make is kept in the folder you chose the first time you opened the app: notes, folders, Trash, templates and stickers. The app's own things (fonts, stickers, templates, favorite pens and colors, and your settings from the menu, all but the folder choice and the app lock) sit together in one folder there, Sliver Data. That makes backing up easy: copy the one folder to your backup drive or computer, and everything comes with it. If that folder is deleted, all of it is gone, Trash too.
+52. **Pointer apps:** taps and pinches sent by an on-screen pointer app work as a finger does: they zoom the page and move pictures and sticky notes.
+53. **If something goes wrong:** should the app ever stop, it shows what happened the next time it opens, with a Copy button.
+54. **Left layout and Right layout:** a switch in the menu flips the app from one to the other, each the mirror of the other, so the menu, buttons and panels sit on the side you like.
 
 ## About
 
-53. **License:** free to use, share and change, but not to sell, under the MIT License with the Commons Clause.
-54. **Built with:** AndroidX and Jetpack Compose, PdfBox-Android and Material Design Icons (Apache License 2.0), and Protocol Buffers (BSD License).
+55. **License:** free to use, share and change, but not to sell, under the MIT License with the Commons Clause.
+56. **Built with:** AndroidX and Jetpack Compose, PdfBox-Android and Material Design Icons (Apache License 2.0), and Protocol Buffers (BSD License).

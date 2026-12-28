@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -76,6 +77,13 @@ fun BackupsScreen(
     var openNote by remember { mutableStateOf<NoteItem?>(null) }
     var askTime by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    // A locked note (item 735): its password is asked before its backups show. The password and
+    // the list it opened are kept only while that note's boxes are up.
+    var askPassword by remember { mutableStateOf<NoteItem?>(null) }
+    var wrongPassword by remember { mutableStateOf(false) }
+    var tryingPassword by remember { mutableStateOf(false) }
+    var lockedPassword by remember { mutableStateOf<String?>(null) }
+    var lockedTimes by remember { mutableStateOf<List<String>?>(null) }
 
     val contents by produceState<FolderContents?>(null, tree, currentId, localRefresh, aToZ) {
         value = withContext(Dispatchers.IO) { Library.list(context, tree, currentId, aToZ) }
@@ -92,10 +100,13 @@ fun BackupsScreen(
         askTime = null
         openNote = null
         val parent = currentId
+        val password = lockedPassword
         scope.launch {
             val made = withContext(Dispatchers.IO) {
                 try {
-                    Backups.release(context, tree, parent, note.docId, note.title, time)
+                    // A locked note's copy comes out locked, under the same password.
+                    if (note.locked) Backups.releaseLocked(context, tree, parent, note.docId, note.title, time, password.orEmpty())
+                    else Backups.release(context, tree, parent, note.docId, note.title, time)
                 } catch (_: Exception) {
                     null
                 }
@@ -166,14 +177,54 @@ fun BackupsScreen(
                         shown,
                         c,
                         onFolder = { f -> path = path + Crumb(f.docId, f.name) },
-                        onNote = { n -> openNote = n },
+                        onNote = { n ->
+                            lockedPassword = null
+                            lockedTimes = null
+                            wrongPassword = false
+                            if (n.locked) askPassword = n else openNote = n
+                        },
                     )
                 }
             }
         }
+        val asked = askPassword
+        LockedRecents(asked != null)
+        // Once the locked note's boxes are closed its password is kept no longer.
+        LaunchedEffect(asked, openNote) {
+            if (asked == null && openNote == null) {
+                lockedPassword = null
+                lockedTimes = null
+            }
+        }
+        if (asked != null) {
+            LockPasswordBox(
+                wrong = wrongPassword,
+                busy = tryingPassword,
+                onOpen = { typed ->
+                    tryingPassword = true
+                    scope.launch {
+                        val list = withContext(Dispatchers.IO) {
+                            Backups.listLocked(context, com.atlvscw.slivernotes.storage.Docs.uri(tree, asked.docId), typed)
+                        }
+                        tryingPassword = false
+                        if (askPassword != asked) return@launch
+                        if (list == null) {
+                            wrongPassword = true
+                        } else {
+                            wrongPassword = false
+                            lockedPassword = typed
+                            lockedTimes = list
+                            askPassword = null
+                            openNote = asked
+                        }
+                    }
+                },
+                onCancel = { askPassword = null; wrongPassword = false },
+            )
+        }
         val note = openNote
         if (note != null && askTime == null) {
-            BackupListBox(tree, note, c, onCancel = { openNote = null }, onPick = { askTime = it })
+            BackupListBox(tree, note, c, onCancel = { openNote = null }, onPick = { askTime = it }, given = if (note.locked) lockedTimes else null)
         }
         val time = askTime
         if (note != null && time != null) {
@@ -208,11 +259,21 @@ private fun BackupsGrid(
 
 /** The note's backups by date and time, newest first, then Cancel (sheet 38). */
 @Composable
-private fun BackupListBox(tree: Uri, note: NoteItem, c: HomeColors, onCancel: () -> Unit, onPick: (String) -> Unit) {
+private fun BackupListBox(
+    tree: Uri,
+    note: NoteItem,
+    c: HomeColors,
+    onCancel: () -> Unit,
+    onPick: (String) -> Unit,
+    given: List<String>? = null,
+) {
     val context = LocalContext.current
-    val times by produceState<List<String>?>(null, note.docId) {
-        value = withContext(Dispatchers.IO) {
-            Backups.list(context, com.atlvscw.slivernotes.storage.Docs.uri(tree, note.docId))
+    // [given]: a locked note's list, already read with its password.
+    val times by produceState<List<String>?>(given, note.docId) {
+        if (given == null) {
+            value = withContext(Dispatchers.IO) {
+                Backups.list(context, com.atlvscw.slivernotes.storage.Docs.uri(tree, note.docId))
+            }
         }
     }
     GrayBox(note.title, c, onDismiss = onCancel) {

@@ -621,6 +621,19 @@ fun HomeScreen(
         if (picked != null) exportNotes(waiting.first, waiting.second, null, picked)
     }
 
+    /**
+     * True, with the designer's words shown, when a picked note is locked (item 735): Share, Save
+     * as, Print and Cover are done only from inside a locked note.
+     */
+    fun lockedPicked(): Boolean {
+        if (pickedNoteItems.none { it.locked }) return false
+        toast(
+            if (pickedNoteItems.size == 1) "This note is locked. These functions can only be done from inside the note."
+            else "A picked note is locked. These functions can only be done from inside the note.",
+        )
+        return true
+    }
+
     /** A row of the Save as or Share box was tapped for the picked notes. */
     fun startExport(kind: ExportRun.Kind, share: Boolean) {
         box = HomeBox.None
@@ -732,12 +745,14 @@ fun HomeScreen(
                         onColor = { box = HomeBox.FolderColor },
                         onShare = {
                             // Several notes: separate PDFs, each named after its note, with no box (item 64).
-                            if (pickedNotes.size > 1) exportNotes(ExportRun.Kind.Pdf, pickedNoteItems, null, null)
-                            else box = HomeBox.Share
+                            if (!lockedPicked()) {
+                                if (pickedNotes.size > 1) exportNotes(ExportRun.Kind.Pdf, pickedNoteItems, null, null)
+                                else box = HomeBox.Share
+                            }
                         },
-                        onSaveAs = { box = HomeBox.SaveAs },
-                        onPrint = { printNote() },
-                        onCover = { box = HomeBox.Cover },
+                        onSaveAs = { if (!lockedPicked()) box = HomeBox.SaveAs },
+                        onPrint = { if (!lockedPicked()) printNote() },
+                        onCover = { if (!lockedPicked()) box = HomeBox.Cover },
                         onDuplicate = { duplicate() },
                         onDelete = { askDelete() },
                     )

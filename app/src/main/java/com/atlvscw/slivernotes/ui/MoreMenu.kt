@@ -83,8 +83,8 @@ private fun BoxScope.at(spot: BoxSpot, narrow: Boolean): Modifier = when {
  * The note's More menu (item 84, sheet 22, prototype .moremenu): 225 x 452 dp at the top right
  * under the top bar, rows 44 dp, in this order: Save as, Print, Share, Favorite ("Remove
  * favorite" while the note is starred, as the prototype), Note style, Scroll direction, Add note
- * to (the home symbol after the words), two empty row spaces, Delete. A tap off it or Back closes
- * it.
+ * to (the home symbol after the words), Lock note right under it ("Note lock options" on a
+ * [locked] note, item 735), one empty row space, Delete. A tap off it or Back closes it.
  */
 @Composable
 fun MoreMenu(
@@ -98,6 +98,10 @@ fun MoreMenu(
     onDelete: () -> Unit,
     /** Opens the Scroll direction box (item 93). */
     onScrollDirection: () -> Unit = {},
+    /** True for a locked note: the lock row then says "Note lock options". */
+    locked: Boolean = false,
+    /** The lock row: opens the Lock note box, or on a locked note its small menu. */
+    onLock: () -> Unit = {},
     onClose: () -> Unit,
 ) {
     TapOff(onClose) {
@@ -126,7 +130,8 @@ fun MoreMenu(
                 Text("Add note to", color = BoxWords, fontSize = 16.sp)
                 Icon(SliverIcons.Home, contentDescription = null, tint = BoxWords, modifier = Modifier.size(22.dp))
             }
-            Spacer(Modifier.height(88.dp))
+            MoreRow(NoteIcons.PageLock, if (locked) "Note lock options" else "Lock note", onLock)
+            Spacer(Modifier.height(44.dp))
             MoreRow(SliverIcons.Trash, "Delete", onDelete)
         }
     }

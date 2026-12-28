@@ -261,7 +261,7 @@ private fun Color.toArgbInt(): Int = android.graphics.Color.argb(
 
 @Composable
 private fun NnLabel(text: String, c: HomeColors) {
-    Text(text, color = c.sub, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 14.dp))
+    Text(text, color = c.menuWords, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 14.dp))
 }
 
 /**
