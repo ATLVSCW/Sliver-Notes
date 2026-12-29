@@ -144,3 +144,17 @@ Free to use, share and change. Never to be sold. [MIT License with the Commons C
 The full wording is in the [LICENSE](LICENSE) file.
 
 Built with AndroidX and Jetpack Compose, PdfBox-Android, Material Design Icons and Protocol Buffers, each under its own license.
+
+## Privacy policy
+
+Sliver Notes collects zero data. This is its privacy policy.
+
+1. **No internet:** the app has no internet access at all. It cannot send anything anywhere.
+2. **No collection:** no analytics, no tracking, no ads, no accounts and no sign-in.
+3. **Your notes stay with you:** everything you make is kept in the folder you choose on your tablet.
+4. **Microphone:** used only when you start a voice recording. The recording is saved inside your note.
+5. **Notifications:** used only to show that a recording is running.
+6. **Fingerprint:** used only for App lock. Your tablet checks it. The app never sees or keeps your fingerprint.
+7. **Sharing:** a note leaves the app only when you save, share or print it yourself.
+8. **Crash text:** if the app crashes, the error text stays on your tablet and is shown to you. It holds nothing from your notes, and it goes nowhere unless you copy it and send it yourself.
+9. **Changes:** if this policy ever changes, the change will be written here.
