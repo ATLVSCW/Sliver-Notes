@@ -153,7 +153,7 @@ Sliver Notes is a handwriting and drawing app, so it depends on seeing the page.
 2. **Easier on the eyes:** dark mode, your choice of page and line colors, and zoom.
 3. **Either hand:** a Left layout or Right layout.
 4. **No sound needed:** it never needs sound or vibration to use.
-5. **Other languages:** the app is in English. Consideration has been taken to include other languages, but it is a difficult process.
+5. **Other languages:** the app is in English. Consideration has been taken to include other languages, but it is a lengthy process.
 6. **Tell us:** if something makes it hard for you to use, post it in the Issues tab.
 
 ## Privacy policy
