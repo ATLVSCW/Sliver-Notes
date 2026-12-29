@@ -145,6 +145,17 @@ The full wording is in the [LICENSE](LICENSE) file.
 
 Built with AndroidX and Jetpack Compose, PdfBox-Android, Material Design Icons and Protocol Buffers, each under its own license.
 
+## Accessibility
+
+Sliver Notes is a handwriting and drawing app, so it depends on seeing the page.
+
+1. **Screen readers:** it has not been built or tested for screen readers such as TalkBack.
+2. **Easier on the eyes:** dark mode, your choice of page and line colors, and zoom.
+3. **Either hand:** a Left layout or Right layout.
+4. **No sound needed:** it never needs sound or vibration to use.
+5. **Other languages:** the app is in English. Consideration has been taken to include other languages, but it is a difficult process.
+6. **Tell us:** if something makes it hard for you to use, post it in the Issues tab.
+
 ## Privacy policy
 
 Sliver Notes collects zero data. This is its privacy policy.
