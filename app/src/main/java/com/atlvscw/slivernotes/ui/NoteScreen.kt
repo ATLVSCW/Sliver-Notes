@@ -2945,6 +2945,8 @@ private fun Pages(
     val context = LocalContext.current
     val ptPerDp = remember { Pens.ptPerDp(context).also { com.atlvscw.slivernotes.note.InkShapes.ptPerDp = it } }
     val live = remember(session) { LiveInk() }
+    // The Laser pointer's marks go on the same fast layer (item 761).
+    androidx.compose.runtime.SideEffect { laser?.ink = live }
     val ring = remember(session) { EraserRing() }
     val inkScope = rememberCoroutineScope()
     val plainFling = ScrollableDefaults.flingBehavior()

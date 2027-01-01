@@ -16,7 +16,7 @@ It has no internet access at all. Nothing leaves your tablet.
 5. **Eraser:** erase ink with the eraser or the pen's side button. The stroke eraser takes a whole stroke; the area eraser rubs out only what it touches, in 10 sizes. It can erase the highlighter only, or tape only, or all the handwriting on this page or on every page.
 6. **Lasso:** circle handwriting to move or change it (item 17). Tap the Lasso again to pick a free shape or a rectangle, and whether things only partly inside are taken too.
 7. **Width and color:** change ink you already wrote.
-8. **Tape:** cover words to study, then tap to peek. Pick its color, thickness and one of 8 patterns. Straighten lines keeps it straight, Adjust thickness to text makes it as thick as typed letters, and Show all, Hide all and Remove all tape work on the whole note.
+8. **Tape:** cover words to study, then tap to peek. Pick its color, thickness and one of 9 patterns. Straighten lines keeps it straight, Adjust thickness to text makes it as thick as typed letters, and Show all, Hide all and Remove all tape work on the whole note.
 9. **Undo and Redo:** step back and forward.
 10. **Page lock:** the page stays still: no moving or zooming.
 11. **Laser pointer:** a glowing mark that fades on its own, in rainbow or one color, in your size.
@@ -80,3 +80,28 @@ It has no internet access at all. Nothing leaves your tablet.
 
 55. **License:** free to use, share and change, but not to sell, under the MIT License with the Commons Clause.
 56. **Built with:** AndroidX and Jetpack Compose, PdfBox-Android and Material Design Icons (Apache License 2.0), and Protocol Buffers (BSD License).
+
+## Accessibility
+
+Sliver Notes is a handwriting and drawing app, so it depends on seeing the page.
+
+57. **Screen readers:** it has not been built or tested for screen readers such as TalkBack.
+58. **Easier on the eyes:** dark mode, your choice of page and line colors, and zoom.
+59. **Either hand:** a Left layout or Right layout.
+60. **No sound needed:** it never needs sound or vibration to use.
+61. **Other languages:** the app is in English. Consideration has been taken to include other languages, but it is a lengthy process.
+62. **Tell us:** if something makes it hard for you to use, post it in the Issues tab of the app's page.
+
+## Privacy policy
+
+Sliver Notes collects zero data. This is its privacy policy.
+
+63. **No internet:** the app has no internet access at all. It cannot send anything anywhere.
+64. **No collection:** no analytics, no tracking, no ads, no accounts and no sign-in.
+65. **Your notes stay with you:** everything you make is kept in the folder you choose on your tablet.
+66. **Microphone:** used only when you start a voice recording. The recording is saved inside your note.
+67. **Notifications:** used only to show that a recording is running.
+68. **Fingerprint:** used only for App lock. Your tablet checks it. The app never sees or keeps your fingerprint.
+69. **Sharing:** a note leaves the app only when you save, share or print it yourself.
+70. **Crash text:** if the app crashes, the error text stays on your tablet and is shown to you. It holds nothing from your notes, and it goes nowhere unless you copy it and send it yourself.
+71. **Changes:** if this policy ever changes, the change will be written here.

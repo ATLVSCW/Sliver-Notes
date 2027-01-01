@@ -79,7 +79,7 @@ import kotlin.math.roundToInt
  *    (on to start, the tool's own switch) lays it straight from where the pen landed.
  * 2. A tap on a strip reveals it: a thin solid outline in its color around a very faint tint, so
  *    what is under it reads clearly. Tap again to hide. Saved per strip; works in read mode too.
- * 3. The panel: Thickness, Straighten lines, Adjust thickness to text, Linen weave,
+ * 3. The panel: Thickness, Straighten lines, Adjust thickness to text,
  *    the Color and Pattern tabs, Show all, Hide all, Remove all tape.
  * 4. Tape sits above ink and pictures. The lasso never picks it up; only the eraser with "Erase
  *    tape only" removes it; Erase all leaves it. Every strip laid, tapped, erased, and every Show
@@ -98,11 +98,61 @@ object TapeLook {
     /** The Pattern tab (item 100), in its order. */
     val PATTERNS = listOf(
         "plain" to "Plain", "fibers" to "Washi fibers", "linen" to "Linen weave", "bands" to "Edge bands",
-        "stripes" to "Stripes", "dots" to "Dots", "checks" to "Checks", "scallops" to "Scallops",
+        "stripes" to "Stripes", "dots" to "Dots", "checks" to "Checks", "leaves" to "Leaves",
+        "moons" to "Moons and stars",
     )
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+
+    // Leaves, and Moons and stars: drawn in dp around the strip's middle line; one repeat is 28 dp.
+    private val vine = android.graphics.Path().apply {
+        moveTo(0f, 0f)
+        quadTo(7f, -6f, 14f, 0f)
+        quadTo(21f, 6f, 28f, 0f)
+    }
+    private val leaves = android.graphics.Path().apply {
+        moveTo(7f, -3f)
+        cubicTo(8f, -8f, 12f, -11f, 17f, -11f)
+        cubicTo(17f, -6f, 12f, -3f, 7f, -3f)
+        close()
+        moveTo(21f, 3f)
+        cubicTo(22f, 8f, 26f, 11f, 31f, 11f)
+        cubicTo(31f, 6f, 26f, 3f, 21f, 3f)
+        close()
+    }
+    private val moons = android.graphics.Path().apply {
+        // The crescent: the outer curve round the left, then the inner curve back up.
+        moveTo(12f, -5f)
+        arcTo(RectF(8.005f - 6.4f, -6.4f, 8.005f + 6.4f, 6.4f), -51.377f, -257.246f)
+        arcTo(RectF(11.6124f - 5.015f, -5.015f, 11.6124f + 5.015f, 5.015f), 85.567f, 188.866f)
+        close()
+        // A star and a small star.
+        val star = floatArrayOf(0f, -4.5f, 1.1f, -1.5f, 4.3f, -1.4f, 1.7f, 0.6f, 2.6f, 3.6f, 0f, 1.8f, -2.6f, 3.6f, -1.7f, 0.6f, -4.3f, -1.4f, -1.1f, -1.5f)
+        for ((x, y, s) in listOf(Triple(21f, -5f, 1f), Triple(20f, 7f, 0.55f))) {
+            moveTo(x + star[0] * s, y + star[1] * s)
+            for (i in 1 until 10) lineTo(x + star[i * 2] * s, y + star[i * 2 + 1] * s)
+            close()
+        }
+    }
+
+    /**
+     * The lighter shade a pattern is drawn in. On bright tape and tape near white a lighter shade cannot be seen,
+     * so there the pattern is the tape's own hue, richer and darker: light yellow tape gets a deeper
+     * yellow, light pink a deeper pink, white a gray (item 108). Every other color is as before.
+     */
+    private fun lighter(color: Int, a: Float): Int {
+        val r = android.graphics.Color.red(color)
+        val g = android.graphics.Color.green(color)
+        val b = android.graphics.Color.blue(color)
+        if (r * 0.299f + g * 0.587f + b * 0.114f < 160f) return mix(color, android.graphics.Color.WHITE, a)
+        val hi = maxOf(r, g, b)
+        val lo = minOf(r, g, b)
+        val deep = hi * 0.70f
+        val rich = ((hi - lo) / hi.toFloat() * 1.8f).coerceAtMost(1f)
+        fun ch(x: Int) = (deep * (1f - (if (hi == lo) 0f else rich * (hi - x) / (hi - lo).toFloat()))).roundToInt().coerceIn(0, 255)
+        return android.graphics.Color.argb(255, ch(r), ch(g), ch(b))
+    }
 
     private fun mix(c: Int, to: Int, a: Float): Int {
         fun ch(x: Int, y: Int) = (x + (y - x) * a).roundToInt().coerceIn(0, 255)
@@ -149,7 +199,7 @@ object TapeLook {
                 revealed(c, color, u) { p -> c.drawRoundRect(r, 3f * u, 3f * u, p) }
             } else {
                 c.clipPath(tornRect(len, h, min(4f * u, len / 4f)))
-                covered(c, r, color, t.pattern, t.linen, u)
+                covered(c, r, color, t.pattern, u)
             }
             c.restore()
             return
@@ -195,7 +245,7 @@ object TapeLook {
             outline.computeBounds(b, true)
             c.save()
             c.clipPath(outline)
-            covered(c, b, color, t.pattern, t.linen, u)
+            covered(c, b, color, t.pattern, u)
             c.restore()
         }
     }
@@ -211,13 +261,13 @@ object TapeLook {
         shape(line)
     }
 
-    /** The covering tape: its color, its pattern and the linen weave, inside [r] (already clipped to its shape). */
-    fun covered(c: Canvas, r: RectF, color: Int, pattern: String, linen: Boolean, u: Float) {
+    /** The covering tape: its color and its pattern, inside [r] (already clipped to its shape). */
+    fun covered(c: Canvas, r: RectF, color: Int, pattern: String, u: Float) {
         fill.shader = null
         fill.style = Paint.Style.FILL
         fill.color = color
         c.drawRect(r, fill)
-        val light = mix(color, android.graphics.Color.WHITE, 0.16f)
+        val light = lighter(color, 0.16f)
         val dark = mix(color, android.graphics.Color.BLACK, 0.22f)
         when (pattern) {
             // Fine fibers across the strip (sheet 34): a light and a dark thread every 9 dp.
@@ -270,7 +320,7 @@ object TapeLook {
                 c.restore()
             }
             "dots" -> {
-                fill.color = mix(color, android.graphics.Color.WHITE, 0.30f)
+                fill.color = lighter(color, 0.30f)
                 var y = r.top + 4f * u
                 while (y < r.bottom) {
                     var x = r.left + 4f * u
@@ -298,29 +348,35 @@ object TapeLook {
                     j++
                 }
             }
-            "scallops" -> {
-                line.color = light
-                line.strokeWidth = 2f * u
-                val cy = r.centerY()
-                var x = r.left
-                while (x < r.right + 14f * u) {
-                    c.drawCircle(x, cy, 5f * u, line)
-                    x += 14f * u
+            // A vine with leaves along the middle. Tape saved with the pattern this one replaced shows as Leaves.
+            "leaves", "scallops" -> {
+                val shade = lighter(color, 0.30f)
+                fill.color = shade
+                line.color = shade
+                line.strokeWidth = 1.3f
+                var x = r.left - 12f * u
+                while (x < r.right) {
+                    c.save()
+                    c.translate(x, r.centerY())
+                    c.scale(u, u)
+                    c.drawPath(vine, line)
+                    c.drawPath(leaves, fill)
+                    c.restore()
+                    x += 28f * u
                 }
             }
-        }
-        if (linen) {
-            // The fine linen weave (sheet 35): white at 22% every 5 dp, both ways.
-            fill.color = 0x38FFFFFF
-            var y = r.top
-            while (y < r.bottom) {
-                c.drawRect(r.left, y, r.right, y + u, fill)
-                y += 5f * u
-            }
-            var x = r.left
-            while (x < r.right) {
-                c.drawRect(x, r.top, x + u, r.bottom, fill)
-                x += 5f * u
+            // A crescent moon and two stars, along the middle.
+            "moons" -> {
+                fill.color = lighter(color, 0.30f)
+                var x = r.left + 3f * u
+                while (x < r.right) {
+                    c.save()
+                    c.translate(x, r.centerY())
+                    c.scale(u, u)
+                    c.drawPath(moons, fill)
+                    c.restore()
+                    x += 28f * u
+                }
             }
         }
     }
@@ -558,7 +614,6 @@ fun Modifier.tapeTouch(
                 .setWidth(if (fit != null) fit[1] - fit[0] + 2f * ptPerDp else sliderPt)
                 .setColor(settings.tapeColor)
                 .setPattern(settings.tapePattern.takeIf { it != "plain" } ?: "")
-                .setLinen(settings.tapeLinen)
             for (p in points) {
                 b.addPoints(p.x.coerceIn(0f, look.width))
                 b.addPoints(p.y.coerceIn(0f, look.height))
@@ -620,7 +675,7 @@ fun Modifier.tapeTouch(
 
 /**
  * The Tape tool's panel (item 100; sheet 17), opened by tapping Tape again while it is on: Thickness
- * (8 to 160 dp), Straighten lines, Adjust thickness to text, Linen weave, the
+ * (8 to 160 dp), Straighten lines, Adjust thickness to text, the
  * Color and Pattern tabs, then Show all, Hide all and Remove all tape. No favorites star (item 9).
  */
 @Composable
@@ -636,9 +691,8 @@ fun TapePanel(
     var thickness by remember { mutableIntStateOf(settings.tapeThickness) }
     var straighten by remember { mutableStateOf(settings.tapeStraighten) }
     var adjust by remember { mutableStateOf(settings.tapeAdjust) }
-    var linen by remember { mutableStateOf(settings.tapeLinen) }
     var color by remember { mutableIntStateOf(settings.tapeColor) }
-    var pattern by remember { mutableStateOf(settings.tapePattern) }
+    var pattern by remember { mutableStateOf(settings.tapePattern.let { if (it == "scallops") "leaves" else it }) }
     var patternTab by remember { mutableStateOf(settings.tapePatternTab) }
     val ask = remember { QuickColorAsk() }
     BackHandler { onClose() }
@@ -687,10 +741,6 @@ fun TapePanel(
         PenToggleRow("Adjust thickness to text", adjust) {
             adjust = it
             settings.tapeAdjust = it
-        }
-        PenToggleRow("Linen weave", linen) {
-            linen = it
-            settings.tapeLinen = it
         }
         // The Color and Pattern tabs.
         Row(
@@ -744,7 +794,6 @@ fun TapePanel(
                                         .setWidth(size.height / u)
                                         .setColor(color)
                                         .setPattern(if (id == "plain") "" else id)
-                                        .setLinen(linen)
                                         .build()
                                     TapeLook.draw(c, sample, u, u)
                                 }

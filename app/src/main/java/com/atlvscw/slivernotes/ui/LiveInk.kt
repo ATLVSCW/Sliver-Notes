@@ -109,6 +109,13 @@ class LiveInk {
         layer()?.begin()
     }
 
+    /** The layer for the Laser pointer's marks ([LaserFront]), told the zoom and place as for a pen's stroke. */
+    internal fun laserFront(): FrontInk? = layer()?.also {
+        it.spaceZoom = zoom
+        it.spaceLeft = shiftX
+        it.spaceTop = shiftY
+    }
+
     /** The stroke as it is now: [n] points of [xs] and [ys] in page points, [straight] for Straighten lines. */
     fun show(line: LiveLine, last: Boolean = false) {
         val f = layer()
@@ -336,6 +343,9 @@ internal class LiveFrame(
     /** Set by [FrontInk]: the update's number, and which stroke it belongs to. */
     var seq = 0
     var stroke = 0
+
+    /** The Laser pointer's update, in place of a pen's ([LaserFront]); null for every pen. */
+    var laser: LaserShot? = null
 
     /** Set by [FrontInk]: the zoom and the pages' left edge on the screen ([LiveInk.space]). */
     var zoom = 1f
@@ -568,6 +578,12 @@ internal class FrontInk private constructor(private val view: SurfaceView) {
 
     /** One update on the layer's own thread: the pen's ink, then finished tiles are pasted in. */
     private fun drawFront(canvas: Canvas, param: LiveFrame) {
+        // The Laser pointer's marks: their own drawing, in the layer's own pixels (item 761).
+        param.laser?.let {
+            LaserFront.draw(canvas, it)
+            doneSeq = param.seq
+            return
+        }
         // The Pencil while zoomed goes its own way ([drawSoft]); every other pen as before.
         if (param.zoom == 1f) {
             dropSoft()
@@ -951,6 +967,8 @@ internal class FrontInk private constructor(private val view: SurfaceView) {
      */
     private fun drawTip(canvas: Canvas, f: LiveFrame) {
         if (f.brush && !f.standIn && drawBrushTip(canvas, f)) return
+        // Not onto the zoomed Pencil's own picture: that is never on the screen, so a wipe there is never seen.
+        if (!softNow && drawWholeTip(canvas, f)) return
         val d = f.dirty
         var any = false
         if (!f.clearAll) for (u in f.under) if (reaches(u, d)) { any = true; break }
@@ -1026,6 +1044,49 @@ internal class FrontInk private constructor(private val view: SurfaceView) {
                 }
             }
             painter.draw(canvas, f, clear = false)
+        } finally {
+            canvas.restoreToCount(count)
+        }
+        return true
+    }
+
+    /**
+     * Every other pen's update, the way [drawBrushTip] does it (item 758; the designer: thin
+     * white dashes flash beside the pen while a stroke is made, on straightened lines most).
+     * The box is never wiped on the layer being shown: everything in it is painted out of sight
+     * first, exactly as [drawTip] paints it below (the finished strokes still waiting, then the
+     * stroke being written or a straightened line's stand-in), and that finished piece takes
+     * the box's place in one go. The same pixels as before. False when there is nothing of the
+     * box on the stroke's page: [drawTip] then goes on as always.
+     */
+    private fun drawWholeTip(canvas: Canvas, f: LiveFrame): Boolean {
+        if (!TIP_WHOLE) return false
+        val d = f.dirty
+        val l = max(d[0], f.left)
+        val t = max(d[1], f.top)
+        val r = min(d[2], f.left + f.pageW)
+        val b = min(d[3], f.top + f.pageH)
+        if (r <= l || b <= t || f.n == 0) return false
+        var any = false
+        if (!f.clearAll) for (u in f.under) if (reaches(u, d)) { any = true; break }
+        val strip = if (f.standIn) stripFor(f) else null
+        if (f.clearAll) canvas.drawColor(0, PorterDuff.Mode.CLEAR)
+        val box = floatArrayOf(l, t, r, b)
+        val count = canvas.save()
+        try {
+            canvas.clipRect(l, t, r, b)
+            canvas.saveLayer(l, t, r, b, wholePaint)
+            if (any || strip != null) for (u in f.under) {
+                if (!reaches(u, box)) continue
+                if (u.pencil != null) {
+                    if (f.zoom != 1f && !softNow) keptSoft(canvas, u, box) else painter.drawKept(canvas, u, box)
+                } else if (u.brush && layReady(canvas, u, box, f.zoom)) {
+                    // Laid down from its ready picture.
+                } else {
+                    painter.draw(canvas, u.boxed(box), clear = false)
+                }
+            }
+            if (strip != null) drawStandIn(canvas, f, strip) else painter.draw(canvas, f, clear = false)
         } finally {
             canvas.restoreToCount(count)
         }
@@ -1407,11 +1468,19 @@ internal class FrontInk private constructor(private val view: SurfaceView) {
 
     init {
         view.holder.addCallback(object : SurfaceHolder.Callback {
-            override fun surfaceCreated(holder: SurfaceHolder) { surfaceOk = true }
-            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) { surfaceOk = true }
+            override fun surfaceCreated(holder: SurfaceHolder) {
+                surfaceOk = true
+                laserGone()
+            }
+            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+                surfaceOk = true
+                // A new size is a new picture: what the layer showed is gone.
+                laserGone()
+            }
             override fun surfaceDestroyed(holder: SurfaceHolder) {
                 surfaceOk = false
                 shown = false
+                laserGone()
             }
         })
     }
@@ -1585,6 +1654,87 @@ internal class FrontInk private constructor(private val view: SurfaceView) {
         settling = emptyList()
         photo = null
         if (renderer.isValid()) renderer.commit()
+        laserGone()
+    }
+
+    // ---- The Laser pointer's marks (item 761). Main thread. ----
+    //
+    // They are drawn on this layer by the graphics chip ([LaserFront]) and stay on it until they
+    // fade or are cleared; they never go on a page. The laser takes the layer only while it
+    // holds nothing of the pens', and anything that moves the pages clears it as always.
+
+    /** Laser marks are on the layer. */
+    private var laserOn = false
+    /** The layer is dimmed for the marks' fade ([laserDim]). */
+    private var laserDimmed = false
+    private var laserDimToken = 0
+
+    /** Whether the laser may draw here now: the layer works and holds nothing of the pens'. */
+    fun laserReady(): Boolean =
+        LASER_HERE && !LaserFront.broken && ready && !drawing && waiting == 0 && settling.isEmpty() && !swapping && !veiled
+
+    /** No laser mark is on the layer yet: the first update clears it whole. */
+    val laserFirst: Boolean get() = !laserOn
+
+    /**
+     * The layer lost its picture while laser marks were on it, by something other than the
+     * laser: its size changed (the bar at the bottom of the screen hiding makes the pages' area
+     * taller), or the pens' own code cleared it. The laser is told and draws every mark again.
+     */
+    var laserLost = false
+        private set
+    var onLaserLost: (() -> Unit)? = null
+
+    private fun laserGone() {
+        if (!laserOn) return
+        laserLost = true
+        // Once now, and once a little later in case the layer was not ready for drawing yet.
+        main.post { if (laserLost) onLaserLost?.invoke() }
+        main.postDelayed({ if (laserLost) onLaserLost?.invoke() }, LASER_AGAIN_MS)
+    }
+    val laserW: Int get() = view.width
+    val laserH: Int get() = view.height
+
+    /** One update of the laser's marks. */
+    fun laserShow(shot: LaserShot) {
+        if (!renderer.isValid()) return
+        if (laserDimmed) laserUndim()
+        val frame = LiveFrame(false, 0, 0f, NO_POINTS, NO_POINTS, 0, 1f, 0f, 0f, 0f, 0f, NO_BOX)
+        frame.laser = shot
+        frame.seq = ++seq
+        submitted = frame.seq
+        laserOn = true
+        laserLost = false
+        shown = true
+        renderer.renderFrontBufferedLayer(Handed(frame))
+    }
+
+    /** The marks' fade: the whole layer is shown at [a] (1 is fully shown); nothing is drawn again. */
+    fun laserDim(a: Float) {
+        if (!laserOn) return
+        laserDimToken++
+        laserDimmed = a < 1f
+        view.alpha = a.coerceIn(0f, 1f)
+    }
+
+    private fun laserUndim() {
+        laserDimToken++
+        laserDimmed = false
+        view.alpha = 1f
+    }
+
+    /** Takes the laser's marks off the layer. */
+    fun laserWipe() {
+        if (!laserOn) return
+        laserOn = false
+        laserLost = false
+        if (!drawing && waiting == 0) hideNow()
+        if (laserDimmed) {
+            // Shown in full again only once the wipe has surely reached the screen, or the
+            // marks could show once more for a moment.
+            val token = ++laserDimToken
+            main.postDelayed({ if (token == laserDimToken) laserUndim() }, LASER_UNDIM_MS)
+        }
     }
 
     /** Clears the layer's front directly, while it is switched off. It stays [shown] until [hideNow]. */
@@ -1890,6 +2040,18 @@ internal class FrontInk private constructor(private val view: SurfaceView) {
 
         /** The Smooth Paintbrush's update is laid down whole, never wiped first ([drawBrushTip]). False: as before. */
         private const val BRUSH_TIP_WHOLE = true
+
+        /** The Laser pointer's marks are drawn on this layer by the graphics chip ([LaserFront]); false: the old drawing. */
+        private const val LASER_HERE = true
+
+        /** How long after the marks are wiped the layer stays dimmed from their fade. */
+        private const val LASER_UNDIM_MS = 120L
+
+        /** The second try at drawing the laser's marks again after the layer lost its picture. */
+        private const val LASER_AGAIN_MS = 150L
+
+        /** Every other pen's box is painted out of sight and put down in one go ([drawWholeTip]); false: wiped and painted on the layer, as before. */
+        private const val TIP_WHOLE = true
 
         /** The most pixels a finished Smooth Paintbrush stroke's ready picture may have ([layReady]). */
         private const val READY_PIXELS = 1_500_000L

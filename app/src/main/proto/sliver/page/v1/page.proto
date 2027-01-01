@@ -177,7 +177,7 @@ message Tape {
   fixed32 color = 3;
   bool revealed = 4;
   string pattern = 5;            // ID of one of Sliver's own tape patterns; empty = plain color
-  bool linen = 6;                // fine linen weave on (item 100)
+  reserved 6;                    // was the linen weave switch, taken out (item 105); tape saved with it still opens
 }
 
 message StickyNote {

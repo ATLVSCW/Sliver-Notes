@@ -195,6 +195,19 @@ class LaserMark(val color: Int?, val widthPx: Float, val runPx: Float) {
         var color = 0
         var end = start
         var endD = startD
+
+        /** The box round this piece's points, for the fast layer ([LaserFront]). */
+        var left = start.x
+        var top = start.y
+        var right = start.x
+        var bottom = start.y
+
+        fun reach(p: Offset) {
+            if (p.x < left) left = p.x
+            if (p.x > right) right = p.x
+            if (p.y < top) top = p.y
+            if (p.y > bottom) bottom = p.y
+        }
     }
 
     val points = ArrayList<Offset>()
@@ -204,6 +217,32 @@ class LaserMark(val color: Int?, val widthPx: Float, val runPx: Float) {
     var length = 0f
     private val pieceLen = (runPx / 24f).coerceAtLeast(widthPx * 0.5f)
 
+    /**
+     * The box round everything that changed since the fast layer last drew this mark
+     * ([LaserFront.shot]): the piece still growing, whose colors move as it grows, and any piece
+     * that was finished meanwhile.
+     */
+    var dirtyAny = false
+    var dirtyL = 0f
+    var dirtyT = 0f
+    var dirtyR = 0f
+    var dirtyB = 0f
+
+    private fun touch(o: Piece) {
+        if (!dirtyAny) {
+            dirtyL = o.left
+            dirtyT = o.top
+            dirtyR = o.right
+            dirtyB = o.bottom
+            dirtyAny = true
+            return
+        }
+        if (o.left < dirtyL) dirtyL = o.left
+        if (o.top < dirtyT) dirtyT = o.top
+        if (o.right > dirtyR) dirtyR = o.right
+        if (o.bottom > dirtyB) dirtyB = o.bottom
+    }
+
     fun add(p: Offset) {
         val last = points.lastOrNull()
         points += p
@@ -211,22 +250,24 @@ class LaserMark(val color: Int?, val widthPx: Float, val runPx: Float) {
             // A dot: a tiny line, so the round ends draw it.
             path.moveTo(p.x, p.y)
             path.lineTo(p.x + 0.01f, p.y)
-            if (color == null) open = Piece(Path().apply { moveTo(p.x, p.y); lineTo(p.x + 0.01f, p.y) }, 0f, p)
+            // Every mark is kept in pieces now, a mark of one color too: the fast layer draws
+            // only the pieces near the pen. The old drawing uses them for Rainbow alone.
+            open = Piece(Path().apply { moveTo(p.x, p.y); lineTo(p.x + 0.01f, p.y) }, 0f, p).also { touch(it) }
             return
         }
         path.lineTo(p.x, p.y)
         length += (p - last).getDistance()
-        if (color == null) {
-            val o = open ?: return
-            o.path.lineTo(p.x, p.y)
-            if (length - o.startD >= pieceLen) {
-                // The piece is done: it keeps the color at its middle; the next starts here.
-                o.color = LaserLook.rainbowAt((o.startD + length) / 2f, runPx)
-                o.end = p
-                o.endD = length
-                pieces += o
-                open = Piece(Path().apply { moveTo(p.x, p.y) }, length, p)
-            }
+        val o = open ?: return
+        o.path.lineTo(p.x, p.y)
+        o.reach(p)
+        touch(o)
+        if (length - o.startD >= pieceLen) {
+            // The piece is done: it keeps the color at its middle; the next starts here.
+            if (color == null) o.color = LaserLook.rainbowAt((o.startD + length) / 2f, runPx)
+            o.end = p
+            o.endD = length
+            pieces += o
+            open = Piece(Path().apply { moveTo(p.x, p.y) }, length, p)
         }
     }
 }
@@ -253,6 +294,70 @@ class LaserEdit {
     /** The uptime of the touch the laser took, so the pen's own code leaves that touch alone. */
     var touchedAt = -1L
 
+    /** The pens' fast layer, when the note screen has one ([LaserFront]). */
+    var ink: LiveInk? = null
+
+    /**
+     * The marks shown now are on the fast layer, drawn by the graphics chip. Settled when the
+     * first mark of a set starts and kept until the set is gone; false: the old drawing
+     * ([LaserLayer]) shows them.
+     */
+    var fast by mutableStateOf(false)
+
+    /** A mark starts: with none on the screen, this set goes on the fast layer when that is free. */
+    internal fun starting() {
+        if (marks.isEmpty() && live == null) {
+            val front = ink?.laserFront()
+            fast = front?.laserReady() == true
+            // The layer says when it lost its picture under the marks: they are drawn again.
+            if (fast) front?.onLaserLost = { redraw() }
+        }
+    }
+
+    /** Hands what changed under the pen to the fast layer. */
+    internal fun show() {
+        if (!fast) return
+        val front = ink?.laserFront() ?: return
+        // The layer lost its picture, or it is a new layer with none of the marks on it yet.
+        if (front.laserLost || (front.laserFirst && marks.isNotEmpty())) {
+            front.onLaserLost = { redraw() }
+            redraw()
+            return
+        }
+        val mark = live ?: return
+        LaserFront.shot(
+            marks, mark, front.laserFirst, front.laserW, front.laserH,
+            front.spaceZoom, front.spaceLeft, front.spaceTop,
+        )?.let { front.laserShow(it) }
+    }
+
+    /**
+     * Every mark on the fast layer again, from nothing: the layer lost its picture while the
+     * marks are still meant to show (the designer: the marks went away in the middle of a line
+     * and came back in blocks; the pages' area had changed its size under them).
+     */
+    internal fun redraw() {
+        if (!fast) return
+        val front = ink?.laserFront() ?: return
+        if (marks.isEmpty() && live == null) return
+        for (shot in LaserFront.all(
+            marks, live, front.laserW, front.laserH,
+            front.spaceZoom, front.spaceLeft, front.spaceTop, widthPx,
+        )) front.laserShow(shot)
+    }
+
+    /** The fade: the whole fast layer is dimmed, nothing is drawn again. 1 is fully shown. */
+    internal fun dim(a: Float) {
+        if (fast) ink?.front?.laserDim(a)
+    }
+
+    /** Takes the marks off the fast layer. */
+    internal fun wipeFast() {
+        if (!fast) return
+        fast = false
+        ink?.front?.laserWipe()
+    }
+
     fun clear() {
         if (marks.isEmpty() && live == null) return
         marks.clear()
@@ -260,6 +365,7 @@ class LaserEdit {
         drawing = false
         lifts++
         tick++
+        wipeFast()
     }
 }
 
@@ -291,11 +397,13 @@ fun Modifier.laserTouch(
         down.consume()
         val mark = LaserMark(color(), widthPx(), LaserLook.RUN_DP * density)
         mark.add(down.position)
+        edit.starting()
         edit.widthPx = mark.widthPx
         edit.live = mark
         edit.drawing = true
         edit.lifts++
         edit.tick++
+        edit.show()
         try {
             while (true) {
                 val event = awaitPointerEvent(PointerEventPass.Initial)
@@ -306,6 +414,7 @@ fun Modifier.laserTouch(
                 }
                 if ((c.position - mark.points.last()).getDistance() >= 1f) mark.add(c.position)
                 edit.tick++
+                edit.show()
                 if (!c.pressed) break
             }
         } finally {
@@ -329,13 +438,16 @@ fun LaserLayer(edit: LaserEdit, modifier: Modifier = Modifier) {
         fade.snapTo(1f)
         if (edit.marks.isEmpty() || edit.live != null) return@LaunchedEffect
         kotlinx.coroutines.delay(6_000)
-        fade.animateTo(0f, tween(400, easing = LinearEasing))
+        fade.animateTo(0f, tween(400, easing = LinearEasing)) { edit.dim(value) }
         edit.marks.clear()
         edit.tick++
+        edit.wipeFast()
         fade.snapTo(1f)
     }
     // Nothing at all over the pages while there are no marks.
     if (edit.marks.isEmpty() && !edit.drawing) return
+    // On the fast layer the graphics chip draws them; nothing is drawn here.
+    if (edit.fast) return
     Box(modifier = modifier) {
         for (pass in 0..2) {
             androidx.compose.foundation.Canvas(

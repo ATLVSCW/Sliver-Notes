@@ -533,13 +533,6 @@ class AppSettings(context: Context) {
             prefs.edit().putBoolean("highlighter_tint", value).commit()
         }
 
-    /** The fine linen weave, a tap on, tap off switch (sheet 35). */
-    var tapeLinen: Boolean
-        get() = prefs.getBoolean("tape_linen", false)
-        set(value) {
-            prefs.edit().putBoolean("tape_linen", value).commit()
-        }
-
     /** The tape's color, #74778C to start. */
     var tapeColor: Int
         get() = prefs.getInt("tape_color", 0xFF74778C.toInt())
